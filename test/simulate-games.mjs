@@ -33,10 +33,10 @@ function assertState(state, label) {
 
 async function settleStack(roomId, state) {
   let guard = 0;
-  while (state.game.stack.length) {
+  while (state.game.stack.length || state.game.choice) {
     if (++guard > 240) throw new Error('stack did not settle');
     const priority = state.game.priorityPlayerId;
-    const result = await action(roomId, priority, 'passPriority');
+    const result = await action(roomId, priority, state.game.choice ? 'choose' : 'passPriority',{index:0});
     state = result.room;
     assertState(state, 'settle');
   }
@@ -62,7 +62,7 @@ async function playGame(number, playerCount) {
   while (!state.game.winner && turns < TURN_LIMIT) {
     turns += 1;
     maxStack = Math.max(maxStack, state.game.stack.length);
-    if (state.game.stack.length) {
+    if (state.game.stack.length || state.game.choice) {
       const before = state.game.combat?.rolls || 0;
       state = await settleStack(roomId, state);
       combatRolls += Math.max(0, (state.game.combat?.rolls || 0) - before);
@@ -74,7 +74,7 @@ async function playGame(number, playerCount) {
     if (viewer?.id !== active.id) state = (await request(`/api/rooms/${roomId}?playerId=${encodeURIComponent(active.id)}`)).room;
     const activeView = state.players.find((player) => player.id === active.id) || active;
     const lootIndex = Array.isArray(activeView.hand) && activeView.lootPlayed < 1 + activeView.extraLoot
-      ? activeView.hand.findIndex((card) => card.effectHint && !card.effectHint.includes('вручную'))
+      ? activeView.hand.findIndex((card) => ['coins','bomb','soul','treasure','trinket','health','shield','strength','chariot','empress'].includes(card.kind))
       : -1;
     if (lootIndex > -1) {
       state = (await action(roomId, active.id, 'playLoot', { index: lootIndex })).room;
@@ -83,7 +83,7 @@ async function playGame(number, playerCount) {
       continue;
     }
     if (!active.attackMade && state.game.activeMonsters.length) {
-      const targetIndex = state.game.activeMonsters.findIndex((monster) => !monster.effectHint?.includes('не может быть атак'));
+      const targetIndex = state.game.activeMonsters.findIndex(m => m.attackable && (m.evasion<=4 && m.hp<=4 || !state.game.decks.monster));
       const result = await action(roomId, active.id, 'attack', { target: targetIndex >= 0 ? targetIndex : 'deck' });
       state = result.room;
       attacks += 1;
@@ -112,5 +112,6 @@ await withTestServer(async (url) => {
   for (const playerCount of [1, 2, 3, 4]) {
     for (let sample = 0; sample < 5; sample += 1) results.push(await playGame(index++, playerCount));
   }
+  if (results.some(game=>!game.completed)) throw new Error('Parties exceeding the turn limit: '+JSON.stringify(results.filter(game=>!game.completed)));
   console.log(JSON.stringify({ games: results.length, completed: results.filter((result) => result.completed).length, stressLimited: results.filter((result) => result.stressed).length, results, passed: true }, null, 2));
 });

@@ -11,7 +11,16 @@ with sync_playwright() as pw:
         tab.on('pageerror', lambda error: errors.append(str(error)))
         tab.goto(url,wait_until='domcontentloaded')
         return tab
-    a = page(1350)
+    a = page(1366)
+    a.set_viewport_size({'width':1366,'height':768})
+    assert a.eval_on_selector('#create-form button', 'e=>e.getBoundingClientRect().bottom<=innerHeight')
+    a.wait_for_function("document.querySelectorAll('.fan img').length===3 && [...document.querySelectorAll('.fan img')].every(i=>i.naturalWidth>0)")
+    assert a.inner_text('#selected-count') == 'Выбрано карт · 287'
+    choices = a.locator('input[name="expansions"]:enabled')
+    assert choices.count() == 8
+    for option in choices.all():
+        option.evaluate('input => input.click()')
+    assert a.inner_text('#selected-count') == 'Выбрано карт · 851'
     a.fill('#player-name','Alice')
     a.select_option('#max-players','4')
     a.click('#create-form button[type=submit]')
@@ -26,6 +35,11 @@ with sync_playwright() as pw:
     b.click('[data-action=start]')
     a.wait_for_selector('.game-grid')
     b.wait_for_selector('.game-grid')
+    for tab in (a,b):
+        if tab.locator('[data-action=choose]:enabled').count():
+            assert tab.locator('[data-action=choose]:enabled').count()==3
+            tab.locator('[data-action=choose]:enabled').nth(1).click()
+            break
     a.click('[data-action=passPriority]')
     b.click('[data-action=passPriority]')
     a.wait_for_selector('[data-action=endTurn]:enabled')
@@ -33,11 +47,29 @@ with sync_playwright() as pw:
     a.wait_for_selector('.waiting')
     b.click('#resume')
     a.wait_for_selector('.waiting',state='detached')
+    b.wait_for_selector('.game-grid')
     b.reload(wait_until='domcontentloaded')
     b.wait_for_selector('.game-grid')
-    for w in [390,768,1024,1440]:
+    for w in [320,390,600,768,820,860,1024,1120,1440]:
         b.set_viewport_size({'width':w,'height':850})
         widths = b.evaluate("Array.from(document.querySelectorAll('.room-layout,.game-grid,.center-column')).map(e=>[e.clientWidth,e.scrollWidth])")
         assert len(widths) == 3 and all(scroll <= client+1 for client,scroll in widths), (w,widths)
+        assert b.evaluate("document.documentElement.scrollWidth <= innerWidth"), w
+    a.click('.hand .card img')
+    a.wait_for_function("document.querySelector('.modal img')?.naturalWidth > 0")
+    a.keyboard.press('Escape')
+    a.wait_for_selector('.modal',state='detached')
+    solo=page(390)
+    solo.fill('#player-name','Solo')
+    solo.click('#create-form button[type=submit]')
+    solo.click('[data-action=start]')
+    solo.wait_for_selector('.game-grid')
+    if solo.locator('[data-action=choose]:enabled').count():
+        solo.locator('[data-action=choose]:enabled').first.click()
+    solo.click('[data-action=passPriority]:enabled')
+    solo.locator('[data-action=attack]:enabled').first.click()
+    solo.click('[data-action=passPriority]:enabled')
+    solo.wait_for_selector('.pending',state='visible')
+    solo.wait_for_function("document.querySelector('.pending')?.textContent.includes('Бросок атаки')")
     assert not errors,errors
     browser.close()
