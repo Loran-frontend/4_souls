@@ -261,6 +261,7 @@ for(const n of [7,8,9]){
 {
   const {act,players,g,resolve,room}=table();
   const [a,b]=players;
+  b.treasures=[]; // The following turn must not mill the newly ordered deck.
   a.treasures=['the_map','the_compass','the_blue_map'].map(find);
   act('endTurn');resolve();resolve();
   for(const deck of ['treasureDeck','monsterDeck','lootDeck']){
@@ -280,6 +281,7 @@ for(const n of [7,8,9]){
 {
   const {act,players,g,resolve}=table();
   const a=players[0];
+  players[1].treasures=[];
   a.treasures=[find('goat_head')];
   const old=[...a.hand], next=g.lootDeck[0];
   act('endTurn');resolve();resolve();
@@ -372,5 +374,18 @@ for(const card of allCards.filter(c=>c.category==='loot')) assert.notEqual(lootR
   assert.equal(a.hand[0],monsterCard);
   assert.ok(!g.lootDiscard.includes(monsterCard));
   assert.ok(!g.monsterDiscard.includes(monsterCard));
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a,b]=players;
+  a.treasures=[find('the_compass')];
+  b.treasures=[{...find('the_curse'),eternal:true,charged:true}];
+  const cards=g.lootDeck.slice(0,4);
+  act('endTurn');resolve();resolve();
+  for(const index of [3,2,1]) act('choose',{index});
+  assert.equal(g.lootDiscard.at(-1),cards[3]);
+  assert.equal(g.lootDeck[0],cards[2]);
+  resolve();
+  assert.equal(b.hand.at(-1),cards[2]);
 }
 console.log('Rules and private choices passed');

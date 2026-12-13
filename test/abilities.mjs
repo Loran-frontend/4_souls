@@ -87,4 +87,51 @@ function setup(key) {
   assert.equal(a.treasures.length,2);
   assert.equal(item.counters,0);
 }
+
+{
+  const {a,b,use,resolve,choose,view}=setup('b2-guppys_head');
+  const loot=b.hand[0];
+  use('askLoot');resolve();
+  assert.equal(view(a).choice.cards,undefined);
+  assert.throws(()=>choose(0));
+  choose(0,b);
+  assert.equal(a.hand.at(-1),loot);
+  assert.ok(!b.hand.includes(loot));
+}
+{
+  const {a,b,use,resolve}=setup('b2-chaos');
+  const hands=[a.hand,b.hand];
+  use('rotate');resolve();
+  assert.equal(a.hand,hands[1]);
+  assert.equal(b.hand,hands[0]);
+}
+{
+  const {a,b,g,use,resolve,choose,view}=setup('b2-remote_detonator');
+  const original=g.shop[0];
+  use('vote');resolve();
+  choose(0);
+  assert.equal(view(a).choice.cards,undefined);
+  choose(0,b);
+  assert.equal(g.shop.length,2);
+  assert.ok(!g.shop.includes(original));
+}
+{
+  const {a,g,use,resolve,choose}=setup('b2-sack_head');
+  const top=g.lootDeck[0];
+  use('scry');resolve();
+  choose(1);
+  assert.equal(g.lootDeck.at(-1),top);
+}
+{
+  const {a,g,use,act,resolve}=setup('b2-blank_card');
+  g.lootDiscard=[];
+  a.hand=[get('b2-a_penny')];
+  use('duplicate');resolve();
+  act('playLoot',{index:0});
+  assert.equal(g.stack.length,2);
+  resolve();resolve();
+  assert.equal(a.coins,5);
+  assert.equal(g.lootDiscard.filter(c=>c.id===get('b2-a_penny').id).length,1);
+}
+
 console.log('Ability costs, private choices and counters passed');

@@ -409,7 +409,7 @@ function tableView(canAct) {
   const canBuy = canAct && me.coins >= game.shopPrice && !me.purchaseMade;
   const canBuyDeck = canAct && me.coins >= game.deckPrice && !me.purchaseMade;
   const canAttack = canAct && me.attacksMade < 1 + me.extraAttacks;
-  return `<section class="panel table-section shop-section"><h2>Магазин <small>${me.purchaseMade ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span>?</span><button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && monster.attackable ? 'attack' : '', canAttack && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${canAttack || canAct && game.goldKey ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${itemRoomsView(game)}${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
+  return `<section class="panel table-section shop-section"><h2>Магазин <small>${me.purchaseMade ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span>?</span><button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'attack' : '', canAttack && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${!game.forcedMonster && (canAttack || canAct && game.goldKey) ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${itemRoomsView(game)}${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
 }
 
 function choicePanel(choice) {
@@ -420,9 +420,16 @@ function choicePanel(choice) {
     <p>Вы победили монстра. Сменить комнату перед следующим ходом?</p>
     <div class="seat-tools"><button class="btn btn-ghost js-action" data-action="choose" data-index="0">Оставить</button>
     <button class="btn btn-primary js-action" data-action="choose" data-index="1">Сменить комнату</button></div></section>`;
+  if(choice.kind==='scry') return `<section class="panel choose">
+    <div class="panel-label">Только для вас · верхняя карта</div>
+    <div class="hand">${cardView(choice.cards[0])}</div>
+    <div class="seat-tools"><button class="btn js-action" data-action="choose" data-index="0">Оставить сверху</button>
+    <button class="btn btn-primary js-action" data-action="choose" data-index="1">Под колоду</button></div></section>`;
   const selected=choice.selected || [];
   const deckName={monsterDeck:'Монстры',lootDeck:'Добыча',treasureDeck:'Сокровища'}[choice.deck] || 'Колода';
   const prompts = {
+    vote:'Голосование · выберите предмет для уничтожения',giveLoot:'Отдайте одну карту добычи',
+    shopGift:'Выберите предмет из магазина',
     swapFrom:'Инкуб · возьмите карту для обмена',swapGive:'Инкуб · отдайте одну карту взамен',
     returnTop:'Верните одну карту на верх колоды',discardOne:'Сбросьте одну карту',
     endOrder:'Конец хода · какой предмет сработает первым?',
@@ -441,6 +448,7 @@ function choicePanel(choice) {
     ${choice.kind==='order' || exchanging ? `<div class="pick-summary">
       <small>${exchanging?'Сбросьте любое число карт и возьмите столько же. Выбор последней карты завершит обмен.':'Только для вас · последняя карта займёт оставшееся место.'}</small>
       ${selected.length ? `<ol>${selected.map(card=>`<li>${escapeHtml(card.name)}</li>`).join('')}</ol>`:''}</div>`:''}
+    ${choice.kind==='shopGift'?'<button class="btn js-action" data-action="choose" data-index="-1">Отказаться</button>':''}
     ${choice.kind==='swapFrom'?'<button class="btn js-action" data-action="choose" data-index="-1">Не обмениваться</button>':''}
     ${exchanging?`<button class="btn btn-primary js-action" data-action="choose" data-index="-1">${selected.length?'Обменять · '+selected.length:'Пропустить'}</button>`:''}
     <div class="hand">${choice.cards.map((card,index)=>cardView({...card,__index:index},choice.kind==='peek'?'':'choose',exchanging?'В обмен':'Выбрать')).join('')}</div>
@@ -451,7 +459,7 @@ function abilityDialog(card,moves) {
   const me=room.players.find(isMe);
   const revision=room.revision;
   const costText=cost=>[
-    cost.tap?'Разрядить':'',cost.coins?`${cost.coins}¢`:'',
+    cost.tap?'Разрядить':'',cost.hp?`${cost.hp} ♥`:'',cost.coins?`${cost.coins}¢`:'',
     cost.tokens?`◆ ${cost.tokens}`:'',cost.discard?'Сбросить карту':''
   ].filter(Boolean).join(' + ');
   const submit=(move,payment)=>{
@@ -524,12 +532,13 @@ function actionBar(canAct, stackEmpty, hasPriority) {
   const notice = effect ? `<div class="pending" aria-live="polite"><span>${escapeHtml(effect.label)}</span>
     <button class="btn btn-primary js-action" data-action="passPriority" ${hasPriority ? '' : 'disabled'}>Передать приоритет →</button>
     <label title="Остановится, когда стек опустеет"><input type="checkbox" id="auto-pass" ${autoPass ? 'checked' : ''}> Пропустить до конца стека</label></div>` : '';
-  return `<div class="controls">${notice}<div class="action-bar">
+  const required=room.game.activeMonsters.find(m=>m.id===room.game.forcedMonster);
+  return `<div class="controls">${required?`<div class="phase">Обязательная атака · ${escapeHtml(required.name)}</div>`:''}${notice}<div class="action-bar">
     <label class="target-picker">Цель <select id="target-monster">
       <option value="">Выбрать позже</option><optgroup label="Монстры">${targets}</optgroup>
       <optgroup label="Игроки">${room.players.filter(p=>!p.dead).map(p=>`<option value="player:${p.id}">${escapeHtml(p.name)}</option>`).join('')}</optgroup></select></label>
     <button class="btn btn-ghost js-action" data-action="activateCharacter" title="Получить дополнительный розыгрыш добычи" ${hasPriority && me.characterCharged && !me.dead ? '' : 'disabled'}>↻ Персонаж</button>
-    ${stackEmpty ? `<button class="btn btn-primary js-action" data-action="endTurn" ${canAct && hasPriority ? '' : 'disabled'}>Завершить ход →</button>` : ''}
+    ${stackEmpty ? `<button class="btn btn-primary js-action" data-action="endTurn" ${canAct && hasPriority && !room.game.forcedMonster ? '' : 'disabled'}>Завершить ход →</button>` : ''}
     </div></div>`;
 }
 

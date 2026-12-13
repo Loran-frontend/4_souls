@@ -4,8 +4,8 @@ export function abilities(room, player, item, key) {
   const g=room.game;
   const moves=[];
   const add=(mode,label,cost={},target={})=>{
-    const id=JSON.stringify([mode,target.playerId,target.monsterId,target.deck,target.itemId,target.effectId]);
-    const disabled=Boolean((cost.tap && item.charged===false) || (cost.coins>player.coins) ||
+    const id=JSON.stringify([mode,target.playerId,target.monsterId,target.deck,target.itemId,target.effectId,target.prediction]);
+    const disabled=Boolean((cost.hp && player.hp<=cost.hp) || (cost.tap && item.charged===false) || (cost.coins>player.coins) ||
       (cost.tokens>(item.counters||0)) || (cost.discard && !player.hand.length));
     moves.push({id,label,cost,disabled,mode,target});
   };
@@ -86,6 +86,70 @@ export function abilities(room, player, item, key) {
       for(const p of others) if(!p.protectedItems) for(const t of p.treasures) if(!t.eternal)
         add('stealItem',p.name+' · '+t.name,{coins:10},{playerId:p.id,itemId:t.id});
       break;
+    case 'bum_friend': add('drawReturn','Взять карту, затем вернуть одну наверх',tap);break;
+    case 'the_d20': case 'glass_cannon': case 'spindown_dice': case 'chaos_card':
+    case 'diplopia': case 'modeling_clay': case 'decoy': {
+      const mode={the_d20:'reroll',glass_cannon:'glass',spindown_dice:'spin',chaos_card:'breakItem',
+        diplopia:'temporaryCopy',modeling_clay:'permanentCopy',decoy:'decoy'}[key];
+      const label={reroll:'Заменить',glass:'Уничтожить',spin:'Уничтожить',breakItem:'Уничтожить',
+        temporaryCopy:'Копировать',permanentCopy:'Стать копией',decoy:'Обменять'}[mode];
+      if(key==='chaos_card') anyTarget('slay','Убить',tap);
+      for(const owner of [...room.players,{name:'Магазин',treasures:g.shop}]) {
+        if(owner.protectedItems || (key==='decoy' && (!owner.id || owner===player))) continue;
+        for(const t of owner.treasures) {
+          if(t.eternal || t===item || (key==='diplopia' && t.itemKind!=='passive')) continue;
+          add(mode,label+' · '+owner.name+' · '+t.name,tap,{itemId:t.id});
+        }
+      }
+      break;
+    }
+    case 'the_d4':
+      for(const p of room.players) if(!p.protectedItems) add('rerollAll','Заменить предметы · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'donation_machine':
+      for(const p of others) for(const t of player.treasures)
+        if(!player.protectedItems && !t.eternal) add('donate','Передать «'+t.name+'» игроку '+p.name+' за 8¢',{},{playerId:p.id,itemId:t.id});
+      break;
+    case 'boomerang': case 'guppys_head':
+      for(const p of others) if(p.hand.length) add(key==='boomerang'?'randomLoot':'askLoot','Получить карту · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'two_of_clubs':
+      for(const p of room.players) add('doubleDraw','Удвоить добычу · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'chaos': add('rotate','Передать руки по кругу',tap);break;
+    case 'the_shovel':
+      for(const m of g.monsterDiscard) if(m.category==='monsters') add('shovel','Наверх колоды · '+m.name,tap,{itemId:m.id});
+      break;
+    case 'potato_peeler': add('mill','Сбросить верхнюю карту каждой колоды',tap);break;
+    case 'compost': add('compost','Следующая добыча из сброса',tap);break;
+    case 'sack_head':
+      for(const [deck,label] of decks) if(g[deck+'Deck'].length) add('scry','Посмотреть · '+label,tap,{deck});
+      break;
+    case 'moms_shovel':
+      for(const p of others) if(p.souls) add('stealSoul','Забрать душу · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'box': add('unlimited','Неограниченная добыча до конца хода',tap);break;
+    case 'pandoras_box': add('pandora','Уничтожить и бросить кубик',tap);break;
+    case 'flush':
+      add('flushShop','Убрать товары под колоду',tap);
+      add('flushMonsters','Убрать монстров вне боя под колоду',tap);break;
+    case 'tech_x':
+      add('charge','Положить жетон',tap);
+      anyTarget('slay','Убить',{tokens:3});break;
+    case 'guppys_paw':
+      for(const p of room.players) if(!p.dead) add('protectTwo','Предотвратить 2 урона · '+p.name,{tap:true,hp:1},{playerId:p.id});
+      break;
+    case 'host_hat':
+      for(const p of others) add('reflect','Отразить урон · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'monster_manual':
+      for(const m of g.activeMonsters) if(m.evasion && m.id!==g.combat?.targetId) add('force','Обязательная атака · '+m.name,tap,{monsterId:m.id});
+      break;
+    case 'crystal_ball':
+      for(let n=1;n<=6;n++) add('predict','Предсказать '+n,tap,{prediction:n});
+      break;
+    case 'remote_detonator': add('vote','Голосование за уничтожение предмета',tap);break;
+    case 'blank_card': add('duplicate','Скопировать следующую добычу',tap);break;
     default: return null;
   }
   return moves;
@@ -98,6 +162,7 @@ export function payAbility(game,player,item,moves,payload) {
   if(cost.discard && (!Number.isInteger(payload.payment) || !player.hand[payload.payment]))
     throw new Error('Выберите карту для оплаты');
   if(cost.discard) game.lootDiscard.push(player.hand.splice(payload.payment,1)[0]);
+  if(cost.hp) player.hp-=cost.hp;
   if(cost.tap) item.charged=false;
   if(cost.coins) player.coins-=cost.coins;
   if(cost.tokens) item.counters-=cost.tokens;
