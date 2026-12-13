@@ -12,6 +12,12 @@ with sync_playwright() as pw:
         tab.goto(url,wait_until='domcontentloaded')
         return tab
     a = page(1350)
+    assert a.inner_text('#selected-count') == 'Выбрано карт · 287'
+    choices = a.locator('input[name="expansions"]:enabled')
+    assert choices.count() == 8
+    for option in choices.all():
+        option.evaluate('input => input.click()')
+    assert a.inner_text('#selected-count') == 'Выбрано карт · 851'
     a.fill('#player-name','Alice')
     a.select_option('#max-players','4')
     a.click('#create-form button[type=submit]')

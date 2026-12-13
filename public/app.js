@@ -61,25 +61,32 @@ function renderLanding() {
         <h1>Вниз.<br /><em>Вместе.</em></h1>
         <p class="hero-copy">Собирайте комнату, выбирайте наборы карт и проходите подвал по очереди. Локальные русские карточки, быстрые броски и немного честного предательства.</p>
         <div class="hero-note">первый игрок с четырьмя душами забирает победу</div>
-        <div class="quick-stats"><div class="stat"><strong>2–4</strong><small>игрока</small></div><div class="stat"><strong>${config.expansions.reduce((sum, item) => sum + item.cardCount, 0) || '—'}</strong><small>карт найдено</small></div><div class="stat"><strong>4</strong><small>души до победы</small></div></div>
+        <div class="quick-stats"><div class="stat"><strong>1–4</strong><small>игрока</small></div><div class="stat"><strong>${config.expansions.reduce((sum, item) => sum + item.cardCount, 0) || '—'}</strong><small>карт найдено</small></div><div class="stat"><strong>4</strong><small>души до победы</small></div></div>
       </section>
       <form class="create-card" id="create-form">
         <div class="card-title"><div><div class="eyebrow">новый забег</div><h2>Открыть комнату</h2></div><div class="mini-mark">✦ 01</div></div>
         <div class="two-fields"><div class="field"><label for="room-name">Название комнаты</label><input id="room-name" name="name" value="Подвал без названия" maxlength="32" /></div><div class="field"><label for="max-players">Мест</label><select id="max-players" name="maxPlayers"><option value="2">2 игрока</option><option value="3">3 игрока</option><option value="4" selected>4 игрока</option></select></div></div>
         <div class="field"><label for="player-name">Ваше имя</label><input id="player-name" name="playerName" placeholder="например, Исаак" maxlength="24" required /></div>
-        <div class="expansion-block"><div class="expansion-head"><strong>Состав колоды</strong><span>можно менять до старта</span></div><div class="expansion-list">${expansionOptions()}</div></div>
+        <div class="expansion-block"><div class="expansion-head"><strong>Состав колоды</strong><span id="selected-count" aria-live="polite"></span></div><div class="expansion-list">${expansionOptions()}</div></div>
         <button class="btn btn-primary wide" type="submit" style="margin-top:16px">Создать комнату <span>→</span></button>
       </form>
       <section class="section landing-rooms"><div class="section-head"><div><div class="eyebrow">живые столы</div><h2>Присоединиться к игре</h2></div><div class="muted mono" id="room-count">${rooms.length} комнат</div></div><div class="rooms-grid" id="rooms-grid">${roomCards()}</div></section>
     </div>
   </main>`;
   document.querySelector('#create-form').addEventListener('submit', createRoom);
+  const updateCount = () => {
+    const total = [...app.querySelectorAll('input[name="expansions"]:checked')]
+      .reduce((sum, input) => sum + config.expansions.find(set => set.id === input.value).cardCount, 0);
+    document.querySelector('#selected-count').textContent = 'Выбрано карт · ' + total;
+  };
+  document.querySelector('.expansion-list').addEventListener('change', updateCount);
+  updateCount();
   connectListStream();
 }
 
 function expansionOptions() {
   if (!config.expansions.length) return '<div class="muted">Карточки загружаются…</div>';
-  return config.expansions.map((item) => `<label class="expansion-option"><input type="checkbox" name="expansions" value="${escapeHtml(item.id)}" ${item.required ? 'checked disabled' : ''} ${item.id === 'Requiem' ? '' : ''} /><span>${escapeHtml(item.label)}${item.required ? ' · ядро' : ''}</span><small>${item.cardCount}</small></label>`).join('');
+  return config.expansions.map((item) => `<label class="expansion-option"><input type="checkbox" name="expansions" value="${escapeHtml(item.id)}" ${item.required ? 'checked disabled' : ''} /><span>${escapeHtml(item.label)}${item.required ? ' · ядро' : ''}</span><small>${item.cardCount}</small></label>`).join('');
 }
 
 function roomCards() {

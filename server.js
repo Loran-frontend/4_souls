@@ -18,24 +18,13 @@ try { cardOcr = JSON.parse(fs.readFileSync(OCR_PATH, 'utf8')).cards || {}; } cat
 const expansionLabels = {
   'Base Game V2': { label: 'Базовая игра', note: 'обязательное ядро' },
   'Requiem': { label: 'Requiem', note: 'новые персонажи и комнаты' },
-  'Requiem Warp Zone': { label: 'Requiem: Warp Zone', note: 'гостевые карты' },
   'Four Souls+ V2': { label: 'Four Souls+', note: 'дополнительные карты' },
   'Gold Box V2': { label: 'Gold Box', note: 'золотой набор' },
-  'Summer of Isaac': { label: 'Summer of Isaac', note: 'летние промо' },
+  'Summer of Isaac': { label: 'Summer of Isaac', note: 'Edmund и Alt Art' },
   'Anniversary': { label: 'Anniversary', note: '10-летие' },
   'Promos': { label: 'Promos', note: 'промо-карты' },
-  'Tapeworm': { label: 'Tapeworm', note: 'ленточные черви' },
   'The Unboxing of Isaac': { label: 'The Unboxing of Isaac', note: 'анбоксинг' },
   'Alt Art': { label: 'Alt Art', note: 'альтернативные арты' },
-  'Nendoroid': { label: 'Nendoroid', note: 'коллекционные карты' },
-  'Retro': { label: 'Retro', note: 'ретро-набор' },
-  'Gish': { label: 'Gish', note: 'гостевые карты' },
-  'G-Fuel': { label: 'G-Fuel', note: 'гостевые карты' },
-  'Target': { label: 'Target', note: 'эксклюзив' },
-  'YouTooz': { label: 'YouTooz', note: 'гостевые карты' },
-  'The Legend of Bum-Bo': { label: 'The Legend of Bum-Bo', note: 'гостевые карты' },
-  'Dick Knots': { label: 'Dick Knots', note: 'гостевая карта' },
-  'Challenges': { label: 'Challenges', note: 'испытания' }
 };
 
 const categoryMap = {
@@ -77,7 +66,7 @@ function readCards(root = CARD_ROOT) {
       const rel = path.relative(root, full).split(path.sep);
       const [set, categoryName] = rel;
       const category = categoryMap[categoryName];
-      if (!category || !set) continue;
+      if (!category || !Object.hasOwn(expansionLabels, set)) continue;
       const withoutExt = entry.name.replace(/\.jpg$/i, '');
       const split = withoutExt.lastIndexOf(' - ');
       const name = split > -1 ? withoutExt.slice(0, split) : withoutExt;
@@ -161,10 +150,9 @@ function isMonsterEvent(card) {
   const name = String(card?.name || '').toLowerCase().replace(/ё/g, 'е').trim();
   const eventNames = new Set([
     'алчность!', 'засада!', 'xl этаж!', 'улучшение магазина!', 'натиск боссов!', 'натиск жмотиков!',
-    'не голодай!', 'предательство!', 'сбой игры!', 'секретная комната!', 'слив!', 'я ошибка!',
+    'предательство!', 'сбой игры!', 'секретная комната!', 'слив!', 'я ошибка!',
     'я узрел вечность!', 'яма-ловушка!', 'двойное сокровище!', 'золотая тролль-бомба!',
-    'горячая картошка!', 'испытание трамваем!', 'qwop!', 'баллос!', 'джейвон!', 'лавочник!',
-    'люк!', 'мамина тень!', 'самозванец!', 'херовый узел!'
+    'люк!', 'мамина тень!'
   ]);
   const bossNames = new Set(['мама!', 'сатана!', 'оно живое!', 'сердце мамы!', 'мега сатана!', 'ультра алчность!']);
   if (bossNames.has(name)) return false;
@@ -1025,7 +1013,7 @@ async function handleApi(req, res, pathname, url) {
   if (req.method === 'POST' && pathname === '/api/rooms') {
     const body = await parseJson(req);
     const selected = Array.isArray(body.expansions) ? body.expansions.filter((id) => availableSets.includes(id)) : [];
-    const expansions = ['Base Game V2', ...Array.from(new Set(selected)).filter((id) => id !== 'Base Game V2')].slice(0, 8);
+    const expansions = ['Base Game V2', ...Array.from(new Set(selected)).filter((id) => id !== 'Base Game V2')];
     const roomId = uniqueRoomId();
     const playerId = safeId('p-');
     const room = { revision:0, id: roomId, name: cleanName(body.name) || 'Подвал без названия', hostId: playerId, maxPlayers: Math.min(4, Math.max(1, Math.floor(Number(body.maxPlayers)) || 4)), expansions, players: [basePlayer(playerId, cleanName(body.playerName), '#e86e42')], game: null };
@@ -1215,7 +1203,19 @@ function botMove(room, player) {
   if (game.stack.length) return {type:'passPriority'};
   if (!player.dead) {
     if (player.coins >= 10 && !player.purchaseMade && game.shop.length) return {type:'buy',payload:{index:0}};
-    if (!player.lootPlayed && player.hand.length) return {type:'playLoot',payload:{index:0}};
+    if (!player.lootPlayed) {
+      const index = player.hand.findIndex(card => lootRule(card).kind !== 'manual');
+      if (index >= 0) {
+        const rule = lootRule(player.hand[index]);
+        const payload = {index};
+        if (['bomb', 'damage', 'kill'].includes(rule.kind)) {
+          const targets = [...game.activeMonsters].sort((a,b) => b.souls - a.souls || a.hp - b.hp);
+          const target = targets.find(m => rule.kind === 'kill' || m.hp <= rule.amount) || targets[0];
+          if (target) payload.target = {monsterId:target.id};
+        }
+        return {type:'playLoot',payload};
+      }
+    }
     if ((player.attacksMade || 0) < 1 + (player.extraAttacks || 0)) {
       const targets = game.activeMonsters.filter(monsterCanBeAttacked).sort((a,b) => a.hp - b.hp);
       return {type:'attack',payload:{target:targets.length ? game.activeMonsters.indexOf(targets[0]) : 'deck'}};
