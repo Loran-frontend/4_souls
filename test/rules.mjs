@@ -51,6 +51,7 @@ for(const card of base.filter(c=>c.category==='loot')) assert.notEqual(lootRule(
   const p=players[0];
   p.treasures=[];
   p.hand=[find('i_the_magician')];
+  g.monsterDeck=[find('fly'),find('big_spider')];
   g.activeMonsters=[{...find('fly'),hp:1,maxHp:1,evasion:2,attack:1,reward:1,souls:0}];
   assert.throws(()=>act('playLoot',{index:0,target:{value:6}}));
   act('attack',{target:0});
@@ -130,23 +131,100 @@ const zone=name=>allCards.find(c=>c.ocrKey.endsWith(' - r-'+name+'.jpg'));
   assert.equal(p.coins,0);
 }
 {
-  const {act,players,g}=table();
+  const {act,players,g,resolve,room}=table();
   const before=players.map(p=>p.maxHp);
   g.roomDeck=[zone('maggys_blessing'),zone('samsons_blessing')];
   g.activeRoom=zone('blessing_of_greed');
-  g.monsterKilledThisTurn=true;
-  act('claimRoom');
-  assert.deepEqual(players.map(p=>p.maxHp),before.map(h=>h+1));
-  g.monsterKilledThisTurn=true;
-  act('claimRoom');
+  for(const p of players) {
+    g.monsterKilledThisTurn=true;
+    assert.throws(()=>act('claimRoom',{},p));
+    act('endTurn',{},p);
+    assert.equal(g.stack.at(-1).kind,'endDeclaration');
+    resolve();
+    assert.equal(g.stack.at(-1).kind,'endPhase');
+    resolve();
+    assert.equal(g.choice.kind,'room');
+    const other=players.find(q=>q!==p);
+    assert.equal(serializeRoom(room,other.id).game.choice.cards,undefined);
+    assert.throws(()=>act('choose',{index:1},other));
+    assert.throws(()=>act('choose',{index:2},p));
+    act('choose',{index:1},p);
+    assert.equal(players[g.activePlayerIndex],other);
+    if(p===players[0]) assert.deepEqual(players.map(p=>p.maxHp),before.map(h=>h+1));
+    resolve();
+  }
   assert.deepEqual(players.map(p=>p.maxHp),before);
   assert.ok(players.every(p=>p.attack>=2));
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a,b]=players;
+  a.treasures=[];
+  a.hand=[find('xiii_death')];
+  b.treasures=[{...find('dry_baby'),eternal:true}];
+  b.damageProtection=4;
+  b.preventDeath=true;
+  act('playLoot',{index:0,target:{playerId:b.id}});
+  resolve();
+  assert.equal(g.stack.at(-1).kind,'playerDeath');
+  resolve();
+  assert.equal(b.preventDeath,false);
+  assert.equal(b.hp,1);
+  assert.equal(b.damageProtection,4);
+  assert.equal(g.turn,1);
+  assert.equal(g.activePlayerIndex,0);
+  assert.equal(g.phase,'action');
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a]=players;
+  g.activeRoom=zone('bum_bo_is_loose');
+  a.coins=12;
+  a.treasures=[{...find('lazarus_rags'),eternal:true},find('dinner'),find('breakfast')];
+  a.hand=[find('xiii_death'),find('bomb'),find('a_penny')];
+  const reward=g.treasureDeck[0];
+  act('buy',{index:0});
+  act('playLoot',{index:0,target:{playerId:a.id}});
+  resolve();
+  resolve();
+  assert.equal(g.stack.length,0);
+  assert.equal(g.choice.kind,'destroy');
+  assert.equal(g.treasureDeck[0],reward);
+  act('choose',{index:1});
+  assert.equal(g.choice.kind,'penalty');
+  assert.equal(a.coins,12);
+  act('choose',{index:0});
+  assert.equal(a.treasures.at(-1).id,reward.id);
+  assert.equal(a.coins,11);
+  assert.equal(g.stack.at(-1).kind,'endPhase');
+  resolve();
+  assert.equal(a.coins,10);
+  assert.equal(g.turn,2);
+  assert.equal(a.dead,false);
+  assert.equal(a.hp,a.maxHp);
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a]=players;
+  a.treasures=[];
+  a.hand=g.lootDeck.splice(0,12);
+  g.activeRoom=zone('butter_fingers');
+  act('endTurn');
+  resolve();
+  resolve();
+  assert.equal(g.choice.kind,'endDiscard');
+  act('choose',{index:2});
+  assert.equal(g.choice.kind,'discard');
+  act('choose',{index:1});
+  assert.equal(a.hand.length,10);
+  assert.equal(g.turn,2);
 }
 {
   const {act,players,g,resolve}=table(1);
   const p=players[0];
   const item={...find('godhead'),itemKind:'active',charged:true};
   p.treasures=[item];
+  g.monsterDeck=[find('fly'),find('big_spider')];
   g.activeMonsters=[{...find('fly'),hp:1,maxHp:1,evasion:2,attack:1,reward:1,souls:0}];
   act('attack',{target:0});
   resolve();

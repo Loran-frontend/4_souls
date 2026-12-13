@@ -337,7 +337,7 @@ function specialLoot(room,player,card,rule,target) {
         if(rule.kind==='chargeOne') break;
       }
       break;
-    case 'death': applyPlayerDamage(room,receiver,receiver.hp+(receiver.damageProtection||0));break;
+    case 'death': queueDeath(room,receiver,receiver.hp);break;
     case 'dagaz':
       if (receiver.curses.length) game.monsterDiscard.push(receiver.curses.pop());
       else receiver.damageProtection++;
@@ -379,9 +379,7 @@ function specialLoot(room,player,card,rule,target) {
       if (activePlayer(room)===player && !game.sunTurn) game.extraTurn=true;
       game.lootDeck.push(card);
       break;
-    case 'end':
-      for(const effect of game.stack) if (effect.kind==='loot') game.lootDiscard.push(effect.card);
-      clearStack(room);game.combat=null;game.endTurnRequested=true;break;
+    case 'end': cancelAndEnd(room);break;
     case 'replace':
       for(const m of [...game.activeMonsters]) if(m.id!==game.combat?.targetId) {
         const i=game.activeMonsters.indexOf(m);
@@ -423,7 +421,20 @@ function discardItem(game,item) {
 }
 function answerChoice(room,player,index) {
   const g=room.game, c=g.choice;
-  if (!c || player.id!==c.playerId || !Number.isInteger(index) || !c.cards[index]) throw new Error('Недоступный выбор');
+  if (!c || player.id!==c.playerId || !Number.isInteger(index) || (c.kind==='room' ? index!==0 && index!==1 : !c.cards[index])) throw new Error('Недоступный выбор');
+  if(c.kind==='room') {
+    g.choice=null;
+    if(index===1) {
+      const next=drawRoomCard(room);
+      if(next) {
+        g.roomDiscard.push(g.activeRoom);
+        g.activeRoom=next;
+        addLog(room,`${player.name} открывает комнату «${next.name}».`);
+      }
+    }
+    passTurn(room);
+    return;
+  }
   const card=c.cards.splice(index,1)[0];
   if (c.kind==='order') {
     c.order.push(card);
@@ -472,17 +483,16 @@ function answerChoice(room,player,index) {
     if(source) player.treasures.push(source.splice(source.indexOf(card),1)[0]);
     refill(room);
   }
-  if(c.kind==='discard') {
+  if(['discard','endDiscard','penalty'].includes(c.kind)) {
     g.lootDiscard.push(player.hand.splice(player.hand.indexOf(card),1)[0]);
-    if(player.hand.length>10) openChoice(room,player,'discard',[...player.hand]);
-    else finishTurn(room);
+    if(c.kind==='penalty') completePenalty(room,player);
+    if(c.kind==='endDiscard') g.endDiscards--;
   }
-  if(c.kind==='penalty') {
-    g.lootDiscard.push(player.hand.splice(player.hand.indexOf(card),1)[0]);
-    loseTreasure(room,player);
+  if(c.kind==='destroy') {
+    destroyItem(room,player,card);
+    payLootPenalty(room,player);
   }
-  if(c.kind==='destroy') destroyItem(room,player,card);
-  if(!g.choice && !g.stack.length && g.endTurnRequested && !g.winner) finishTurn(room);
+  advanceEnd(room);
 }
 function destroyItem(room,player,card) {
   const key=slug(card);
@@ -864,13 +874,18 @@ function applyPlayerDamage(room, player, amount, reason = 'получает ур
   if (damage && has(player,'swallowed_penny')) grantCoins(player,1);
   if (damage && slug(player.startingItem)==='forever_alone') player.startingItem.charged=true;
   if (damage) addLog(room, `${player.name} ${reason}: −${damage} HP.`, 'bad');
-  if (player.hp <= 0 && !player.deathPending && !player.diedThisTurn) {
-    player.deathPending = true;
-    player.pendingDeathHp = previousHp;
-    putOnStack(room, { kind: 'playerDeath', playerId: player.id, sourceName: player.name, previousHp });
-    addLog(room, `${player.name} получает смертельный урон; смерть помещена в стек.`, 'bad');
-  }
+  if (player.hp<=0) queueDeath(room,player,previousHp);
   return damage;
+}
+
+// An instruction to kill does not deal damage or consume damage prevention.
+function queueDeath(room,player,previousHp) {
+  if(player.dead || player.deathPending || player.diedThisTurn) return;
+  player.hp=0;
+  player.deathPending=true;
+  player.pendingDeathHp=previousHp;
+  putOnStack(room,{kind:'playerDeath',playerId:player.id,sourceName:player.name,previousHp});
+  addLog(room,`Смерть игрока ${player.name} помещена в стек.`,'bad');
 }
 
 function damageMonster(room, monster, amount, sourceName = 'эффект') {
@@ -886,6 +901,7 @@ function damageMonster(room, monster, amount, sourceName = 'эффект') {
 function resolveItemEffect(room, player, item, target = null) {
   const game = room.game;
   const key=slug(item);
+  if(key==='holy_mantle') { selectedPlayer(room,player,target).preventDeath=true; return; }
   if(key==='no') {
     game.stack=game.stack.filter(e=>e.id!==target.effectId);
     return;
@@ -1164,12 +1180,14 @@ function validateTarget(room, target) {
 }
 
 function stackLabel(effect) {
+  if (effect.kind === 'endDeclaration') return `${effect.sourceName} объявляет конец хода`;
+  if (effect.kind === 'endPhase') return 'Конец хода · последняя возможность ответить';
   if (effect.kind === 'attackDeclaration') return `Атака: ${effect.targetName}`;
   if (effect.kind === 'attackRoll') return `Бросок атаки: ${effect.roll}`;
   if (effect.kind === 'combatDamage') return `Боевой урон: ${effect.amount}`;
   if (effect.kind === 'playerDamage') return `Урон игроку: ${effect.amount}`;
   if (effect.kind === 'playerDeath') return `Смерть: ${effect.sourceName}`;
-  if (effect.kind === 'lootDraw') return `Добыча: ${effect.sourceName} берёт карту`;
+  if (effect.kind === 'lootDraw') return `Добыча · ${effect.sourceName} × ${effect.amount}`;
   if (effect.kind === 'loot') return `Добыча: ${effect.card?.name || 'карта'}`;
   if (effect.kind === 'character') return 'Активация персонажа';
   if (effect.kind === 'item') return `Предмет: ${effect.card?.name || 'карта'}`;
@@ -1206,6 +1224,8 @@ function beginTurn(room) {
   if (!player) return;
   game.phase = 'starting';
   game.endTurnRequested = false;
+  game.endDiscards = 0;
+  game.endEffectsDone = false;
   game.combat = null;
   room.players.forEach((other) => {
     other.tickUsed=false;other.rolled=false;
@@ -1230,20 +1250,47 @@ function beginTurn(room) {
   putOnStack(room, { kind: 'lootDraw', playerId: player.id, sourceName: player.name, amount }, game.activePlayerIndex);
 }
 
-function finishTurn(room) {
-  const game = room.game;
-  const player = activePlayer(room);
-  if (player.hand.length>10) return openChoice(room,player,'discard',[...player.hand]);
-  game.phase = 'ending';
+// The end declaration and end-phase effects each allow responses. Cleanup
+// resumes after a private choice without triggering the end effects again.
+function advanceEnd(room) {
+  const g=room.game;
+  if(!g.endTurnRequested || g.stack.length || g.choice || g.winner) return;
+  const player=activePlayer(room);
+  if(g.phase!=='ending') {
+    g.phase='ending';
+    putOnStack(room,{kind:'endPhase',playerId:player.id,sourceName:player.name});
+    return;
+  }
+  if(!g.endEffectsDone) resolveEndEffects(room,player);
+  if(g.endDiscards && player.hand.length) return openChoice(room,player,'endDiscard',[...player.hand]);
+  if(player.hand.length>10) return openChoice(room,player,'discard',[...player.hand]);
+  if(g.activeRoom && g.monsterKilledThisTurn && (g.roomDeck.length || g.roomDiscard.length)) {
+    // Both actions refer to the current room. Never expose the next card.
+    return openChoice(room,player,'room',[g.activeRoom]);
+  }
+  passTurn(room);
+}
+
+function resolveEndEffects(room,player) {
+  const game=room.game;
+  game.endEffectsDone=true;
   const zone=slug(game.activeRoom);
   if(zone==='bum_bo_is_loose') player.coins=Math.max(0,player.coins-1);
-  if(zone==='butter_fingers' && player.hand.length) game.lootDiscard.push(player.hand.shift());
-  if(zone==='greed_looms' && !player.purchaseMade) game.lootDiscard.push(...player.hand.splice(0));
+  if(zone==='butter_fingers') game.endDiscards++;
+  if(zone==='greed_looms' && !player.purchaseMade && !has(player,'rib_of_greed')) game.lootDiscard.push(...player.hand.splice(0));
   if(zone==='spider_webs') player.characterCharged=false;
   if(has(player,'edens_blessing') && player.coins===0) grantCoins(player,6);
   if(has(player,'starter_deck') && player.hand.length<=5) drawLoot(room,player,1);
   if(has(player,'the_polaroid') && !player.hand.length) drawLoot(room,player,2);
-  for (const other of room.players) { other.hp = other.maxHp; other.dead = false; }
+  if(player.curses.some(c=>slug(c)==='curse_of_amnesia')) game.endDiscards+=2;
+  if(player.curses.some(c=>slug(c)==='curse_of_greed')) player.coins=Math.max(0,player.coins-4);
+  if(has(player,'rib_of_greed')) game.endDiscards=0;
+}
+
+function passTurn(room) {
+  const game=room.game;
+  const player=activePlayer(room);
+  for(const other of room.players) other.dead=false;
   for (const monster of game.activeMonsters) monster.hp = monster.maxHp;
   for (const p of room.players) {
     p.maxHp-=p.temporaryHp||0;
@@ -1251,15 +1298,13 @@ function finishTurn(room) {
     p.hp=p.maxHp;
     p.rollBonus=0;
     p.preventDeath=p.goldKey=p.protectedItems=false;
-    if (['the_d6','yum_heart','book_of_belial','blood_lust'].includes(slug(p.startingItem))) p.startingItem.charged=true;
+    if (p===player && ['the_d6','yum_heart','book_of_belial','blood_lust','holy_mantle'].includes(slug(p.startingItem))) p.startingItem.charged=true;
   }
   for(const m of game.activeMonsters) {
     m.attack-=m.bonusAttack||0;
     m.bonusAttack=0;
     m.damageProtection=0;
   }
-  if(player.curses.some(c=>slug(c)==='curse_of_amnesia')) game.lootDiscard.push(...player.hand.splice(0,2));
-  if(player.curses.some(c=>slug(c)==='curse_of_greed')) player.coins=Math.max(0,player.coins-4);
   room.players.forEach((other) => {
     other.damageProtection = 0;
     other.attack = (other.baseAttack || 1)+(other.powerBonus||0);
@@ -1285,11 +1330,13 @@ function finishTurn(room) {
 function resolvePlayerDeath(room, player) {
   const game = room.game;
   if (!player || player.dead || !player.deathPending) return;
-  if (player.preventDeath || has(player,'broken_ankh') && die()===6) {
+  player.pendingDeathHp=null;
+  if (player.preventDeath || (has(player,'broken_ankh') && die()===6) || (has(player,'guppys_collar') && die()<=3)) {
+    player.preventDeath=false;
     player.deathPending=false;
     player.hp=1;
-    clearStack(room);
-    finishTurn(room);
+    addLog(room,`${player.name} избегает смерти.`);
+    if(player===activePlayer(room)) cancelAndEnd(room);
     return;
   }
   player.dead = true;
@@ -1307,34 +1354,41 @@ function resolvePlayerDeath(room, player) {
     if(slug(game.activeRoom)==='blood_money') grantCoins(other,4);
     if(slug(game.activeRoom)==='spoils_of_war') drawLoot(room,other,1);
   }
-  const protectedHand=has(player,'rib_of_greed');
-  if(protectedHand) loseTreasure(room,player);
-  else if (player.hand.length>1) openChoice(room,player,'penalty',[...player.hand]);
-  else {
-    if(player.hand.length) game.lootDiscard.push(player.hand.pop());
-    loseTreasure(room,player);
+  if(has(player,'suicide_king')) drawLoot(room,player,3);
+  if(has(player,'greeds_gullet')) grantCoins(player,8);
+  if(player===activePlayer(room)) {
+    game.combat=null;
+    game.stack=game.stack.filter(e=>!(e.playerId===player.id &&
+      ['attackRoll','combatDamage','attackDeclaration','playerDamage','purchase','endDeclaration'].includes(e.kind)));
+    game.endTurnRequested=true;
   }
-  if (!protectedHand) player.coins = Math.max(0, player.coins - 1);
-  if (has(player,'lazarus_rags')) grantTreasure(room,player);
-  player.characterCharged = false;
-  player.itemCharged = false;
-  player.treasures.forEach((card) => { if ((card.itemKind || itemKind(card)) === 'active') card.charged = false; });
-  addLog(room, `${player.name} погибает и выплачивает штраф смерти.`, 'bad');
-  if (game.combat?.playerId === player.id) game.combat = null;
-  game.stack=game.stack.filter(e=>!(e.playerId===player.id && ['attackRoll','combatDamage','attackDeclaration','playerDamage'].includes(e.kind)));
-  if (activePlayer(room)?.id === player.id) {
-    game.endTurnRequested = true;
-    game.phase = 'ending';
-  const zone=slug(game.activeRoom);
-  if(zone==='bum_bo_is_loose') player.coins=Math.max(0,player.coins-1);
-  if(zone==='butter_fingers' && player.hand.length) game.lootDiscard.push(player.hand.shift());
-  if(zone==='greed_looms' && !player.purchaseMade) game.lootDiscard.push(...player.hand.splice(0));
-  if(zone==='spider_webs') player.characterCharged=false;
-  if(has(player,'edens_blessing') && player.coins===0) grantCoins(player,6);
-  if(has(player,'starter_deck') && player.hand.length<=5) drawLoot(room,player,1);
-  if(has(player,'the_polaroid') && !player.hand.length) drawLoot(room,player,2);
-    refill(room);
+  loseTreasure(room,player);
+  if(!game.choice) payLootPenalty(room,player);
+}
+
+function payLootPenalty(room,player) {
+  if(!has(player,'rib_of_greed')) {
+    if(player.hand.length>1) return openChoice(room,player,'penalty',[...player.hand]);
+    if(player.hand.length) room.game.lootDiscard.push(player.hand.pop());
   }
+  completePenalty(room,player);
+}
+
+function completePenalty(room,player) {
+  if(!has(player,'rib_of_greed')) player.coins=Math.max(0,player.coins-1);
+  player.characterCharged=false;
+  player.itemCharged=false;
+  for(const card of player.treasures) if((card.itemKind||itemKind(card))==='active') card.charged=false;
+  addLog(room,`${player.name} погибает и выплачивает штраф смерти.`,'bad');
+  if(has(player,'lazarus_rags')) grantTreasure(room,player);
+}
+
+function cancelAndEnd(room) {
+  const game=room.game;
+  for(const effect of game.stack) if(effect.kind==='loot') game.lootDiscard.push(effect.card);
+  clearStack(room);
+  game.combat=null;
+  game.endTurnRequested=true;
 }
 
 function resolveMonsterDeathEffect(room, monster, player) {
@@ -1420,8 +1474,7 @@ function resolveMonsterDeath(room, monster) {
 function resolveStackTop(room) {
   resolveEffect(room);
   syncBonuses(room);
-  const game=room.game;
-  if (!game.choice && game.endTurnRequested && !game.stack.length && !game.winner) finishTurn(room);
+  advanceEnd(room);
 }
 
 function resolveEffect(room) {
@@ -1431,6 +1484,8 @@ function resolveEffect(room) {
   game.passedPlayers = [];
   game.priorityPlayerIndex = game.activePlayerIndex;
 
+  if(effect.kind==='endDeclaration') { game.endTurnRequested=true; return; }
+  if(effect.kind==='endPhase') return;
   if (effect.kind === 'attackDeclaration') {
     let monster;
     if (effect.target === 'deck') {
@@ -1569,7 +1624,7 @@ function serializeRoom(room, viewerId) {
       choice:game.choice ? {playerId:game.choice.playerId,kind:game.choice.kind,
         cards:game.choice.playerId===viewerId ? game.choice.cards.map(publicCard):undefined} : null,
       shopPrice:priceOf(game,activePlayer(room),'shop'), deckPrice:priceOf(game,activePlayer(room),'deck'),
-      silence:game.silence, freeShop:!!game.freeShop, goldKey:!!activePlayer(room).goldKey, canChangeRoom:Boolean(game.activeRoom && game.monsterKilledThisTurn && (game.roomDeck.length || game.roomDiscard.length)), phase: game.phase, turn: game.turn, activePlayerIndex: game.activePlayerIndex,
+      silence:game.silence, freeShop:!!game.freeShop, goldKey:!!activePlayer(room).goldKey, phase: game.phase, turn: game.turn, activePlayerIndex: game.activePlayerIndex,
       shop: game.shop.map(publicCard), activeMonsters: game.activeMonsters.map(publicMonster),
       activeRoom: publicCard(game.activeRoom), lastRoll: game.lastRoll, combat: game.combat,
       stack: game.stack.map(publicStackEffect), priorityPlayerId: room.players[game.priorityPlayerIndex]?.id || null,
@@ -1792,7 +1847,7 @@ function applyAction(room, player, body) {
         if(has(player,'shiny_rock')) grantCoins(player,1);
         putOnStack(room, { kind: 'item', playerId: player.id, sourceName: player.name, itemId: item.id, card: item, target: bound });
       } else if (body.type === 'playLoot') {
-        const lootWindow = game && (game.phase === 'action' || (game.phase === 'starting' && game.stack.length > 0));
+        const lootWindow = game && (game.phase === 'action' || game.stack.length > 0);
         if (!lootWindow || !hasPriority || player.dead) throw new Error('Сейчас нельзя разыграть добычу');
         validateTarget(room, payload.target);
         const isCurrent = current.id === player.id;
@@ -1829,14 +1884,9 @@ function applyAction(room, player, body) {
         putOnStack(room, { kind: 'attackDeclaration', playerId: player.id, sourceName: player.name, target: index === -1 ? 'deck' : 'active', targetId: monster?.id, targetName: monster?.name || 'верхняя карта колоды монстров' });
       } else if (body.type === 'endTurn') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || game.phase !== 'action' || game.combat) throw new Error('Сейчас нельзя завершить ход: сначала разрешите стек и бой');
-        addLog(room, `${player.name} завершает ход.`);
-        finishTurn(room);
-      } else if (body.type === 'claimRoom') {
-        if (!game || !stackEmpty || !hasPriority || current.id !== player.id || (!game.roomDeck.length && !game.roomDiscard.length) || !game.activeRoom) throw new Error('Комната сейчас не меняется');
-        if (!game.monsterKilledThisTurn) throw new Error('Комнату можно менять после победы над монстром в этом ходу');
-        game.monsterKilledThisTurn = false; game.roomDiscard.push(game.activeRoom); game.activeRoom = drawRoomCard(room) || game.activeRoom; addLog(room, `${player.name} меняет комнату.`);
+        putOnStack(room,{kind:'endDeclaration',playerId:player.id,sourceName:player.name});
       } else throw new Error('Неизвестное действие');
-      if(room.game && ['choose','claimRoom','start','playLoot'].includes(body.type)) syncBonuses(room);
+      if(room.game && ['choose','start','playLoot'].includes(body.type)) syncBonuses(room);
       validateRoomState(room);
       room.revision++;
 }

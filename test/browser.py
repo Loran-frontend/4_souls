@@ -67,6 +67,10 @@ with sync_playwright() as pw:
     if solo.locator('[data-action=choose]:enabled').count():
         solo.locator('[data-action=choose]:enabled').first.click()
     solo.click('[data-action=passPriority]:enabled')
+    solo.click('[data-action=endTurn]:enabled')
+    for label in ('объявляет конец хода','последняя возможность ответить','Добыча'):
+        solo.wait_for_function("label=>document.querySelector('.pending')?.textContent.includes(label)",arg=label)
+        solo.click('[data-action=passPriority]:enabled')
     solo.locator('[data-action=attack]:enabled').first.click()
     solo.click('[data-action=passPriority]:enabled')
     solo.wait_for_selector('.pending',state='visible')

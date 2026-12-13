@@ -240,7 +240,13 @@ function tableView(canAct) {
 function choicePanel(choice) {
   const who = room.players.find(p=>p.id===choice.playerId);
   if (!isMe(who)) return `<div class="controls">Выбор делает ${escapeHtml(who.name)}…</div>`;
+  if(choice.kind==='room') return `<section class="panel choose">
+    <div class="panel-label">Конец хода · ${escapeHtml(choice.cards[0].name)}</div>
+    <p>Вы победили монстра. Сменить комнату перед следующим ходом?</p>
+    <div class="seat-tools"><button class="btn btn-ghost js-action" data-action="choose" data-index="0">Оставить</button>
+    <button class="btn btn-primary js-action" data-action="choose" data-index="1">Сменить комнату</button></div></section>`;
   const prompts = {
+    endDiscard:'Конец хода · выберите карту для сброса',
     eden:'Эдем · выберите вечный стартовый предмет',
     golden:'Выберите предмет для золотого жетона',joker:'Возьмите карту из руки соперника',
     recover:'Верните монстра из сброса',copy:'Скопируйте способность предмета',
@@ -294,7 +300,6 @@ function actionBar(canAct, stackEmpty, hasPriority) {
       <option value="">По умолчанию</option><optgroup label="Монстры">${targets}</optgroup>
       <optgroup label="Игроки">${room.players.filter(p=>!p.dead).map(p=>`<option value="player:${p.id}">${escapeHtml(p.name)}</option>`).join('')}</optgroup></select></label>
     <button class="btn btn-ghost js-action" data-action="activateCharacter" title="Получить дополнительный розыгрыш добычи" ${hasPriority && me.characterCharged && !me.dead ? '' : 'disabled'}>↻ Персонаж</button>
-    ${room.game.canChangeRoom ? `<button class="btn btn-ghost js-action" data-action="claimRoom" ${canAct && stackEmpty ? '' : 'disabled'}>Сменить комнату</button>` : ''}
     ${stackEmpty ? `<button class="btn btn-primary js-action" data-action="endTurn" ${canAct && hasPriority ? '' : 'disabled'}>Завершить ход →</button>` : ''}
     </div></div>`;
 }
