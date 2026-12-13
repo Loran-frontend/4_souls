@@ -135,3 +135,54 @@ function setup(key) {
 }
 
 console.log('Ability costs, private choices and counters passed');
+
+function reveal(key) {
+  const ctx=setup('b2-the_bone');
+  const {g,act,resolve}=ctx;
+  const event=get('b2-'+key);
+  assert.ok(event,key);
+  g.monsterDeck=[event,...g.monsterDeck.filter(c=>c.id!==event.id)];
+  act('attack',{target:'deck'});
+  resolve();
+  return ctx;
+}
+{
+  const {view,act,g,resolve}=reveal('ambush');
+  assert.equal(view().deckAttacks,2);
+  assert.throws(()=>act('endTurn'),/обязательную/);
+  assert.throws(()=>act('attack',{target:0}),/Засада/);
+  g.monsterDeck.unshift(get('b2-chest'),get('b2-chest-2'));
+  for(const n of [1,0]) {
+    act('attack',{target:'deck'});
+    resolve();
+    assert.equal(view().deckAttacks,n);
+  }
+  act('endTurn');
+}
+{
+  const {a,b,view,g,choose}=reveal('i_can_see_forever');
+  const firstSix=g.lootDeck.slice(0,6);
+  assert.equal(view().choice.cards.length,6);
+  assert.equal(view(b).choice.cards,undefined);
+  assert.throws(()=>choose(0,b));
+  for(let i=5;i>0;i--) choose(i);
+  assert.equal(a.hand.at(-1),firstSix[5]);
+  assert.deepEqual(g.lootDeck.slice(0,5),firstSix.slice(0,5).reverse());
+}
+{
+  const {a,b,choose,g}=reveal('curse_of_pain');
+  choose(1);
+  assert.equal(a.curses.length,0);
+  assert.equal(b.curses[0],get('b2-curse_of_pain'));
+  assert.equal(g.choice,null);
+}
+{
+  const {a,b,view,g,choose}=reveal('devil_deal');
+  const prize=g.treasureDeck[2];
+  choose(2);
+  assert.equal(view(b).choice.cards,undefined);
+  choose(2);
+  assert.equal(a.treasures.at(-1).id,prize.id);
+  assert.ok(!g.treasureDeck.includes(prize));
+  assert.ok(a.deathPending);
+}

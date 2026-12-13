@@ -512,6 +512,18 @@ function answerChoice(room,player,index) {
     g.priorityPlayerIndex=g.activePlayerIndex;
     return advanceEnd(room);
   }
+  if(c.kind==='deeper') {
+    if(index!==-1) {
+      if(!c.cards[index]) throw new Error('Недоступный выбор');
+      c.order.push(c.cards.splice(index,1)[0]);
+      if(c.cards.length) return;
+    }
+    const selected=new Set(c.order);
+    g.monsterDiscard=g.monsterDiscard.filter(card=>!selected.has(card));
+    g.monsterDeck.unshift(...c.order);
+    g.choice=null;
+    return advanceEnd(room);
+  }
   if(c.kind==='exchange') {
     // Defer both discard and draw until confirmation, so new cards cannot be exchanged again.
     if(index!==-1) {
@@ -548,6 +560,24 @@ function answerChoice(room,player,index) {
   }
   g.choice=null;
   g.priorityPlayerIndex=g.activePlayerIndex;
+  if(c.drawAfter) drawLoot(room,player,1);
+  if(c.kind==='curse') {
+    const recipient=room.players[index];
+    recipient.curses.push(card);
+    addLog(room,recipient.name+' получает «'+card.name+'».','bad');
+  }
+  if(c.kind==='deal') {
+    if(index===1) {drawLoot(room,player,2);applyPlayerDamage(room,player,1);}
+    if(index===2) {
+      applyPlayerDamage(room,player,2);
+      openChoice(room,player,'findTreasure',[...g.treasureDeck]);
+    }
+  }
+  if(c.kind==='findTreasure') {
+    player.treasures.push({...card,itemKind:itemKind(card),charged:true});
+    g.treasureDeck=shuffle(c.cards);
+    addLog(room,player.name+' получает «'+card.name+'».');
+  }
   if(c.kind==='endOrder') resolveEndItem(room,player,card);
   if(c.kind==='eden') {
     player.startingItem={...card,itemKind:itemKind(card),charged:true,eternal:true};
@@ -873,7 +903,7 @@ function refill(room) {
     if (!card) break;
     if (card) game.shop.push({ ...card, itemKind: itemKind(card), charged: true });
   }
-  while (game.activeMonsters.length < game.monsterSlots) {
+  while (!game.choice && game.activeMonsters.length < game.monsterSlots) {
     const card = drawMonsterCard(room);
     if (card) game.activeMonsters.push(card);
     else break;
@@ -884,8 +914,32 @@ function resolveMonsterEvent(room, card, copy=false) {
   const game = room.game;
   const name = String(card?.name || '').toLowerCase().replace(/ё/g, '');
   const text = cardText(card).toLowerCase().replace(/ё/g, '');
-  const key = code(card);
+  const key = code(card).replace(/^aa-/,'b2-');
   const current = activePlayer(room);
+  const discard=()=>{if(!copy) game.monsterDiscard.push(card);};
+  if(key==='b2-i_can_see_forever') {
+    discard();
+    openChoice(room,current,'order',game.lootDeck.slice(0,6),'lootDeck');
+    if(game.choice) game.choice.drawAfter=true;
+    else drawLoot(room,current,1);
+    return;
+  }
+  if(key==='b2-we_need_to_go_deeper') {
+    current.extraAttacks++;
+    discard();
+    return openChoice(room,current,'deeper',game.monsterDiscard.filter(c=>!isMonsterEvent(c)));
+  }
+  if(key==='b2-devil_deal') {
+    discard();
+    return openChoice(room,current,'deal',[card,card,card]);
+  }
+  if(key==='b2-ambush') {
+    game.deckAttacks=(game.deckAttacks||0)+2;
+    current.extraAttacks+=2;
+    discard();
+    addLog(room,'Засада · нужно дважды атаковать колоду монстров.');
+    return;
+  }
   const roll = () => game.lastRoll = 1 + Math.floor(Math.random()*6);
   const gain = () => {
     const item = drawTreasureCard(room);
@@ -920,19 +974,20 @@ function resolveMonsterEvent(room, card, copy=false) {
     if(!copy) game.monsterDiscard.push(card);
     return;
   }
-  if (['b2-troll_bombs','b2-mega_troll_bomb','b2-ambush','b2-shop_upgrade','b2-xl_fLoor'].includes(key)) {
+  if (['b2-troll_bombs','b2-mega_troll_bomb','b2-shop_upgrade','b2-xl_fLoor'].includes(key)) {
     if (key==='b2-troll_bombs') applyPlayerDamage(room,current,2);
     if (key==='b2-mega_troll_bomb') for (const p of room.players) applyPlayerDamage(room,p,2);
     if (key==='b2-shop_upgrade') game.shopSlots+=2;
     if (key==='b2-xl_fLoor') game.monsterSlots++;
-    if (!key.includes('troll')) current.extraAttacks += key==='b2-ambush' ? 2 : 1;
+    if (!key.includes('troll')) current.extraAttacks++;
     addLog(room, `Событие «${card.name}»`);
     if(!copy) game.monsterDiscard.push(card);
     return;
   }
-  if (name.startsWith('проклятие')) {
+  if (slug(card).startsWith('curse_of_') || name.startsWith('проклятие')) {
     const player = activePlayer(room);
     if(copy) return;
+    if(room.players.length>1) return openChoice(room,current,'curse',room.players.map(()=>card));
     player.curses.push(card);
     addLog(room, `Проклятие «${card.name}» получает ${player.name}.`, 'bad');
     return;
@@ -968,7 +1023,7 @@ function drawMonsterCard(room, attack = false) {
     if (!card) break;
     if (!isMonsterEvent(card)) return {...card, ...cardStats(card)};
     resolveMonsterEvent(room,card);
-    if (attack) break;
+    if (attack || game.choice) break;
   }
   return null;
 }
@@ -1602,6 +1657,7 @@ function beginTurn(room) {
   for(const p of room.players) p.roomItems=p===player?game.itemRooms:null;
   for(const item of game.itemRooms) if(item.itemKind==='active') item.charged=true;
   game.phase = 'starting';
+  game.deckAttacks=0;
   game.pendingAmbush=null;
   game.endTurnRequested = false;
   game.endDiscards = 0;
@@ -1631,12 +1687,15 @@ function beginTurn(room) {
   const amount=1+Number(zone==='blessing_of_gluttony')+Number(has(player,'moms_coin_purse'))+Number(has(player,'moms_purse'));
   syncBonuses(room);
   putOnStack(room, { kind: 'lootDraw', playerId: player.id, sourceName: player.name, amount }, game.activePlayerIndex);
+  for(const curse of player.curses) if(slug(curse)==='curse_of_pain') applyPlayerDamage(room,player,1);
 }
 
 // The end declaration and end-phase effects each allow responses. Cleanup
 // resumes after a private choice without triggering the end effects again.
 function advanceEnd(room) {
   const g=room.game;
+  if(g.stack.length || g.choice || g.winner) return;
+  if(g.activeMonsters.length<g.monsterSlots) refill(room);
   if(g.stack.length || g.choice || g.winner) return;
   if(g.pendingAmbush && !g.combat && !activePlayer(room).dead) {
     const monster=g.activeMonsters.find(m=>m.id===g.pendingAmbush);
@@ -2085,7 +2144,7 @@ function serializeRoom(room, viewerId) {
           deck:game.choice.kind==='order' ? game.choice.deck : undefined
         } : {})} : null,
       shopPrice:priceOf(game,activePlayer(room),'shop'), deckPrice:priceOf(game,activePlayer(room),'deck'),
-      forcedMonster:requiredAttack(room)?.id, silence:game.silence, freeShop:!!game.freeShop, goldKey:!!activePlayer(room).goldKey, phase: game.phase, turn: game.turn, activePlayerIndex: game.activePlayerIndex,
+      deckAttacks:mandatoryDeck(room), forcedMonster:requiredAttack(room)?.id, silence:game.silence, freeShop:!!game.freeShop, goldKey:!!activePlayer(room).goldKey, phase: game.phase, turn: game.turn, activePlayerIndex: game.activePlayerIndex,
       shop: game.shop.map(publicCard), activeMonsters: game.activeMonsters.map(publicMonster),
       moves, itemRooms:game.itemRooms.map(publicCard), marked:game.marked,
       markerTargets:markerTargets(room).map(o=>({card:publicCard(o.card),amount:o.amount,
@@ -2254,9 +2313,13 @@ async function handleApi(req, res, pathname, url) {
   return sendJson(res, 404, { error: 'Маршрут не найден' });
 }
 
+function mandatoryDeck(room) {
+  const g=room.game,p=activePlayer(room);
+  return !p.dead && p.attacksMade<1+p.extraAttacks && (g.monsterDeck.length || g.monsterDiscard.length) ? g.deckAttacks||0 : 0;
+}
 function requiredAttack(room) {
   const g=room.game,p=activePlayer(room);
-  if(!g.forcedMonster || p.attacksMade>=1+p.extraAttacks) return null;
+  if(mandatoryDeck(room) || !g.forcedMonster || p.attacksMade>=1+p.extraAttacks) return null;
   return g.activeMonsters.find(m=>m.id===g.forcedMonster && monsterCanBeAttacked(m));
 }
 
@@ -2355,16 +2418,18 @@ function applyAction(room, player, body) {
         const index = payload.target === 'deck' ? -1 : payload.target;
         const monster = index === -1 ? null : game.activeMonsters[index];
         const forced=requiredAttack(room);
+        if(mandatoryDeck(room) && index!==-1) throw new Error('Засада · атакуйте колоду монстров');
         if(forced && forced!==monster) throw new Error('Сначала атакуйте «'+forced.name+'»');
         if (index !== -1 && !monster) throw new Error('Монстр не найден');
         if (monster && !monsterCanBeAttacked(monster)) throw new Error('Этого монстра нельзя атаковать напрямую');
-        game.forcedMonster=null;
+        if(index===-1 && mandatoryDeck(room)) game.deckAttacks--;
+        else game.forcedMonster=null;
         player.attacksMade = (player.attacksMade || 0) + 1;
         player.attackMade = true;
         putOnStack(room, { kind: 'attackDeclaration', playerId: player.id, sourceName: player.name, target: index === -1 ? 'deck' : 'active', targetId: monster?.id, targetName: monster?.name || 'верхняя карта колоды монстров' });
       } else if (body.type === 'endTurn') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || game.phase !== 'action' || game.combat) throw new Error('Сейчас нельзя завершить ход: сначала разрешите стек и бой');
-        if(requiredAttack(room)) throw new Error('Сначала выполните обязательную атаку');
+        if(mandatoryDeck(room) || requiredAttack(room)) throw new Error('Сначала выполните обязательную атаку');
         putOnStack(room,{kind:'endDeclaration',playerId:player.id,sourceName:player.name});
       } else throw new Error('Неизвестное действие');
       if(room.game && ['choose','start','playLoot'].includes(body.type)) syncBonuses(room);
@@ -2376,6 +2441,9 @@ function botMove(room, player) {
   const game = room.game;
   if (game.choice) {
     const c=game.choice;
+    if(c.kind==='curse') return {type:'choose',payload:{index:(game.activePlayerIndex+1)%room.players.length}};
+    if(c.kind==='deal') return {type:'choose',payload:{index:player.hp>1?1:0}};
+    if(c.kind==='deeper') return {type:'choose',payload:{index:-1}};
     if(c.kind==='exchange') return {type:'choose',payload:{index:c.cards.findIndex(card=>lootRule(card).kind==='manual')}};
     const lessUseful=c.cards.findIndex(card=>card.category==='loot' && lootRule(card).kind==='manual');
     return {type:'choose',payload:{index:['discard','penalty'].includes(c.kind) && lessUseful>=0?lessUseful:0}};
@@ -2431,6 +2499,7 @@ function botMove(room, player) {
     if (canPlay && player.characterCharged && player.hand.some(c=>['coins','bomb','soul','treasure'].includes(lootRule(c).kind))) return {type:'activateCharacter'};
     if ((player.attacksMade || 0) < 1 + (player.extraAttacks || 0)) {
       const forced=requiredAttack(room);
+      if(mandatoryDeck(room)) return {type:'attack',payload:{target:'deck'}};
       if(forced) return {type:'attack',payload:{target:game.activeMonsters.indexOf(forced)}};
       // A hard boss can tie up both slots for many turns. Explore the deck instead.
       const cost = m => Math.ceil(m.hp / player.attack) * (m.evasion-1) * m.attack / Math.max(1,7-m.evasion);

@@ -35,6 +35,8 @@ with sync_playwright() as pw:
     b.click('[data-action=start]')
     a.wait_for_selector('.game-grid')
     b.wait_for_selector('.game-grid')
+    for tab in (a, b):
+        assert tab.locator(".player-row .soul-pips > i.pip:visible").count() == 12
     for tab in (a,b):
         if tab.locator('[data-action=choose]:enabled').count():
             assert tab.locator('[data-action=choose]:enabled').count()==3

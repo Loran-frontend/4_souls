@@ -23,6 +23,7 @@ const joined = await request(`/api/rooms/${created.room.id}/join`, { method: 'PO
 const roomId = created.room.id;
 let state = (await action(roomId, created.playerId, 'start')).room;
 if (state.game.choice) state=(await action(roomId,state.game.priorityPlayerId,'choose',{index:0})).room;
+state = (await request(`/api/rooms/${roomId}?playerId=${encodeURIComponent(created.playerId)}`)).room;
 const initialLoot=state.players[0].extraLoot;
 const openingLoot = state.players.find((player) => player.id === created.playerId)?.hand?.[0];
 if (!openingLoot) throw new Error('opening hand was not dealt');

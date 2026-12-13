@@ -82,6 +82,12 @@ async function playGame(number, playerCount) {
       assertState(state, `game ${number} loot`);
       continue;
     }
+    if(state.game.deckAttacks || state.game.forcedMonster) {
+      const target=state.game.deckAttacks?'deck':state.game.activeMonsters.findIndex(m=>m.id===state.game.forcedMonster);
+      state=(await action(roomId,active.id,'attack',{target})).room;
+      attacks++;
+      continue;
+    }
     if (!active.attackMade && state.game.activeMonsters.length) {
       const targetIndex = state.game.activeMonsters.findIndex(m => m.attackable && (m.evasion<=4 && m.hp<=4 || !state.game.decks.monster));
       const result = await action(roomId, active.id, 'attack', { target: targetIndex >= 0 ? targetIndex : 'deck' });
