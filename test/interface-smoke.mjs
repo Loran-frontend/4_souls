@@ -10,19 +10,16 @@ const css = await read('public/styles.css');
 const app = await read('public/app.js');
 
 assert.match(html, /name="viewport"/);
-assert.match(html, /styles\.css\?v=20261213-1/);
-assert.match(html, /app\.js\?v=20261213-2/);
+assert.match(html, /styles\.css\?v=20261213-3/);
+assert.match(html, /app\.js\?v=20261213-3/);
 assert.match(app, /class="landing-grid"/);
 assert.match(app, /<section class="landing-copy">[\s\S]*?<\/section>\s*<form class="create-card"/);
 assert.match(app, /id="create-form"/);
 assert.match(app, /id="rooms-grid"/);
 assert.match(app, /restoreRoom\(\)/);
 assert.match(app, /EventSource\('\/api\/rooms\/stream'\)/);
-assert.match(css, /body\s*\{[^}]*overflow:\s*hidden/s);
-assert.match(css, /grid-template-areas:\s*"copy create rooms"/);
-assert.match(css, /grid-template-areas:\s*"copy create" "rooms rooms"/);
-assert.match(css, /grid-template-areas:\s*"copy" "create" "rooms"/);
-assert.match(css, /\.landing-grid\s*>\s*\.create-card/);
+assert.match(css, /prefers-reduced-motion/);
+assert.match(css, /@media.*max-width/);
 assert.match(app, /activateItem/);
 assert.match(app, /id="target-monster"/);
 

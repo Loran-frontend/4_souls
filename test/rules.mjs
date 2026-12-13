@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import {allCards, applyAction, basePlayer, serializeRoom, lootRule} from '../server.js';
+
+const base = allCards.filter(card => card.set==='Base Game V2');
+const find = key => base.find(card=>card.ocrKey.endsWith(' - b2-'+key+'.jpg'));
+function table(count=2) {
+  const players=Array.from({length:count},(_,i)=>basePlayer(String(i),'Test '+i,'#aaa'));
+  const room={players,revision:0,expansions:['Base Game V2'],hostId:'0'};
+  const act=(type,payload={},player=players[0])=>applyAction(room,player,{type,payload});
+  act('start');
+  const g=room.game;
+  const pass=()=>act('passPriority',{},players[g.priorityPlayerIndex]);
+  const resolve=()=>{ for(let i=0;i<count;i++) pass(); };
+  if(count>1) resolve();
+  return {players,room,g,act,resolve};
+}
+for(const card of base.filter(c=>c.category==='loot')) assert.notEqual(lootRule(card).kind,'manual',card.name);
+{
+  const {act,players,g,resolve}=table();
+  const p=players[0];
+  p.coins=10;
+  const top=g.treasureDeck[0];
+  act('buyDeck');
+  resolve();
+  assert.equal(p.coins,0);
+  assert.equal(p.treasures.at(-1).id,top.id);
+  assert.throws(()=>act('buyDeck'));
+}
+{
+  const {act,players,g,resolve,room}=table();
+  const [a,b]=players;
+  a.hand=[find('xiii_death')];
+  b.hand=[find('bomb'),find('a_penny'),find('a_nickel')];
+  b.treasures=[{...find('the_d6'),eternal:true,charged:true}];
+  act('playLoot',{index:0,target:{playerId:b.id}});
+  resolve();
+  resolve();
+  assert.equal(g.choice.kind,'penalty');
+  assert.equal(serializeRoom(room,a.id).game.choice.cards,undefined);
+  assert.equal(serializeRoom(room,b.id).game.choice.cards.length,3);
+  assert.throws(()=>act('choose',{index:0},a));
+  act('choose',{index:1},b);
+  assert.deepEqual(b.hand.map(c=>c.name),[find('bomb').name,find('a_nickel').name]);
+  assert.equal(b.coins,2);
+  assert.equal(b.treasures[0].charged,false);
+  assert.equal(g.activePlayerIndex,0);
+}
+{
+  const {act,players,g,resolve}=table();
+  const p=players[0];
+  p.hand=[find('i_the_magician')];
+  g.activeMonsters=[{...find('fly'),hp:1,maxHp:1,evasion:2,attack:1,reward:1,souls:0}];
+  assert.throws(()=>act('playLoot',{index:0,target:{value:6}}));
+  act('attack',{target:0});
+  resolve();
+  g.stack.at(-1).roll=1;
+  act('playLoot',{index:0,target:{value:6}});
+  resolve();
+  assert.equal(g.stack.at(-1).roll,6);
+  resolve();
+  resolve();
+  assert.equal(p.coins,4);
+  assert.equal(p.souls,0);
+}
+{
+  const {act,players,g,resolve}=table();
+  players[0].hand=[find('iv_the_emperor')];
+  const cards=g.monsterDeck.slice(0,5);
+  act('playLoot',{index:0});
+  resolve();
+  for(let i=4;i>0;i--) act('choose',{index:i});
+  assert.deepEqual(g.monsterDeck.slice(0,5),cards.reverse());
+}
+{
+  const {act,players,g}=table(1);
+  const p=players[0];
+  p.hand=[find('lost_soul')];
+  p.souls=3;
+  act('playLoot',{index:0});
+  assert.equal(g.winner,p);
+  assert.throws(()=>act('endTurn'));
+}
+console.log('Rules and private choices passed');
+{
+  const players=Array.from({length:4},(_,i)=>basePlayer(String(i),'Test '+i,'#aaa'));
+  const expansions=[...new Set(allCards.map(c=>c.set))];
+  const key=card=>card.ocrKey.split(' - ').at(-1).replace(/^[^-]+-|\.jpg$/g,'').replace(/^eden_\d+$/,'eden');
+  for(let i=0;i<32;i++){
+    const room={players,revision:0,expansions,hostId:'0'};
+    applyAction(room,players[0],{type:'start'});
+    assert.equal(new Set(players.map(p=>key(p.character))).size,4);
+    for(const p of players){
+      const k=key(p.character);
+      if(k==='level_one_Isaac') assert.equal(p.startingItem,null);
+      else assert.ok(p.startingItem?.eternal,k);
+      if(k==='isaac') assert.equal(key(p.startingItem),'the_d6');
+      if(k==='the_lost') assert.equal(p.maxHp,1);
+    }
+  }
+}

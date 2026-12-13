@@ -24,25 +24,19 @@ const roomId = created.room.id;
 let state = (await action(roomId, created.playerId, 'start')).room;
 const openingLoot = state.players.find((player) => player.id === created.playerId)?.hand?.[0];
 if (!openingLoot) throw new Error('opening hand was not dealt');
-state = (await action(roomId, created.playerId, 'playLoot', { index: 0 })).room;
-if (state.game.stack.length < 2 || state.game.phase !== 'starting') throw new Error('loot could not respond to the opening Loot 1 effect');
-while (state.game.stack.length) {
-  state = (await action(roomId, state.game.priorityPlayerId, 'passPriority')).room;
+state = (await action(roomId, created.playerId, 'activateCharacter')).room;
+if (state.game.stack.length !== 2 || state.game.stack[1].kind !== 'character') throw new Error('Expected character response over loot draw');
+while (state.game.stack.length || state.game.choice) {
+  state = (await action(roomId, state.game.priorityPlayerId, state.game.choice?'choose':'passPriority',{index:0})).room;
 }
-state = (await action(roomId, created.playerId, 'attack', { target: 0 })).room;
+if (state.players[0].extraLoot !== 1) throw new Error('Character response lost');
+const target = state.game.activeMonsters.findIndex(m=>m.attackable);
+state = (await action(roomId, created.playerId, 'attack', { target })).room;
 if (state.game.stack.length !== 1 || state.game.priorityPlayerId !== created.playerId) throw new Error('attack declaration was not placed on the stack');
-const activeView = state.players.find((player) => player.id === created.playerId);
-const responseLoot = activeView?.lootPlayed < 1 + activeView.extraLoot
-  ? activeView?.hand?.findIndex((card) => card.effectHint) ?? -1
-  : -1;
-if (responseLoot >= 0) {
-  state = (await action(roomId, created.playerId, 'playLoot', { index: responseLoot })).room;
-  if (state.game.stack.length < 2) throw new Error('loot response did not create a second LIFO effect');
-}
 let passes = 0;
-while (state.game.stack.length) {
+while (state.game.stack.length || state.game.choice) {
   if (++passes > 100) throw new Error('stack did not resolve');
-  state = (await action(roomId, state.game.priorityPlayerId, 'passPriority')).room;
+  state = (await action(roomId, state.game.priorityPlayerId, state.game.choice?'choose':'passPriority',{index:0})).room;
 }
 const log = state.game.log.map((entry) => entry.text).join(' | ');
 if (!/начинает бой/.test(log)) throw new Error('combat did not start');
