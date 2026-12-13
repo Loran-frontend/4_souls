@@ -1,6 +1,6 @@
 // Choices are built from the live table twice: for the owner, and again on submit.
 // The client only sends the option id. It never sets prices or counter balances.
-export function abilities(room, player, item, key) {
+export function abilities(room, player, item, key, isMonsterEvent) {
   const g=room.game;
   const moves=[];
   const add=(mode,label,cost={},target={})=>{
@@ -118,7 +118,7 @@ export function abilities(room, player, item, key) {
       break;
     case 'chaos': add('rotate','Передать руки по кругу',tap);break;
     case 'the_shovel':
-      for(const m of g.monsterDiscard) if(m.category==='monsters') add('shovel','Наверх колоды · '+m.name,tap,{itemId:m.id});
+      for(const m of g.monsterDiscard) if(m.category==='monsters' && !isMonsterEvent(m)) add('shovel','Наверх колоды · '+m.name,tap,{itemId:m.id});
       break;
     case 'potato_peeler': add('mill','Сбросить верхнюю карту каждой колоды',tap);break;
     case 'compost': add('compost','Следующая добыча из сброса',tap);break;

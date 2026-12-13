@@ -22,7 +22,12 @@ const created = await request('/api/rooms', { method: 'POST', body: JSON.stringi
 const joined = await request(`/api/rooms/${created.room.id}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Игрок 2' }) });
 const roomId = created.room.id;
 let state = (await action(roomId, created.playerId, 'start')).room;
-if (state.game.choice) state=(await action(roomId,state.game.priorityPlayerId,'choose',{index:0})).room;
+if (state.game.choice) {
+  const who=state.game.priorityPlayerId;
+  const {room:privateView}=await request(`/api/rooms/${roomId}?playerId=${encodeURIComponent(who)}`);
+  const index=privateView.game.choice.cards.findIndex(c=>c.key!=='bobs_brain');
+  state=(await action(roomId,who,'choose',{index})).room;
+}
 state = (await request(`/api/rooms/${roomId}?playerId=${encodeURIComponent(created.playerId)}`)).room;
 const initialLoot=state.players[0].extraLoot;
 const openingLoot = state.players.find((player) => player.id === created.playerId)?.hand?.[0];

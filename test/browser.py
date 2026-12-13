@@ -67,7 +67,11 @@ with sync_playwright() as pw:
     solo.click('[data-action=start]')
     solo.wait_for_selector('.game-grid')
     if solo.locator('[data-action=choose]:enabled').count():
-        solo.locator('[data-action=choose]:enabled').first.click()
+        # Keep the first combat deterministic when Eden can take Bob's Brain.
+        eden = solo.locator('.choose .card')
+        pick = eden.evaluate_all("cards=>cards.findIndex(c=>JSON.parse(decodeURIComponent(c.dataset.card)).key!=='bobs_brain')")
+        assert pick >= 0
+        eden.nth(pick).locator('[data-action=choose]').click()
     solo.click('[data-action=passPriority]:enabled')
     solo.click('[data-action=endTurn]:enabled')
     for label in ('объявляет конец хода','последняя возможность ответить'):

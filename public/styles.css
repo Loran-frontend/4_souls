@@ -243,3 +243,22 @@ em {font-style:normal;color:var(--hot)}
 .ability-list button:hover:enabled {border-color:var(--mint)}
 .card:has(.unavailable) .card-action {background:#292c39;color:var(--muted)}
 .card:has(.unavailable) img {box-shadow:none}
+.player-row.in-combat {border-color:#ff957d;box-shadow:inset 4px 0 #ff957d}
+.target-chips,.deal-actions {display:grid;gap:8px;margin-top:12px}
+.target-chips {grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.target-chip,.deal-actions button {display:flex;align-items:center;text-align:left;gap:9px;overflow-wrap:anywhere;min-width:0}
+.target-chip {padding:6px;border-color:#85759b;font-weight:700}
+.target-chip img {width:40px;height:46px;object-fit:cover;object-position:50% 20%;border-radius:6px}
+.target-chip small {display:block;color:#ffcc9e;margin-top:4px}
+.target-chip:is(:hover,:focus-visible),.deal-actions button:is(:hover,:focus-visible) {background:#332d4b;border-color:#c5b7ff}
+.deal-actions button {justify-content:space-between}
+.deal-actions b {white-space:nowrap;color:#ffa493}
+.deal-actions button:first-child b {color:var(--mint)}
+.curse-picker {display:grid;grid-template-columns:min(32%,120px) minmax(0,1fr);align-items:start;gap:10px;margin-top:10px}
+.curse-picker .target-chips {margin:0}
+.choice-search {display:flex;align-items:center;gap:10px;margin-top:12px}
+.choice-search input {min-width:0;flex:1}
+.choice-search output {font-size:.82rem;color:var(--muted)}
+.hand.choice-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(110px,100%),1fr));max-height:46dvh;overflow:auto;scroll-snap-type:none;overscroll-behavior:contain}
+.choice-grid .card[hidden] {display:none}
+.counter.badge-list {top:38px}

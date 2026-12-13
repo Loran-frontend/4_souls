@@ -186,3 +186,51 @@ function reveal(key) {
   assert.ok(!g.treasureDeck.includes(prize));
   assert.ok(a.deathPending);
 }
+{
+  const {a,b,choose,view}=reveal('greed_event');
+  assert.equal(view().choice.event,'greed_event');
+  assert.equal(view(b).choice.targets,undefined);
+  choose(1);
+  assert.equal(a.coins,3);
+  assert.equal(b.coins,0);
+}
+{
+  const {a,b,g,act,resolve,choose,view}=setup('b2-the_bone');
+  a.treasures.push({...get('b2-trinity_shield')});
+  act('attack',{target:0});
+  act('passPriority');
+  assert.ok(view(b).trinity);
+  assert.throws(()=>act('playLoot',{index:0},b),/Щит/);
+  act('passPriority',{},b);
+  assert.equal(g.stack.at(-1).kind,'attackRoll');
+  a.treasures=[get('b2-charged_baby'),{...get('b2-the_d6'),itemKind:'active',charged:false}];
+  b.treasures=[get('b2-charged_baby'),{...get('b2-book_of_belial'),itemKind:'active',charged:false}];
+  g.stack.at(-1).roll=2;
+  resolve();
+  assert.equal(view().choice.cards.length,2);
+  assert.equal(view(b).choice.cards,undefined);
+  choose(0);
+  assert.equal(view().choice.cards,undefined);
+  assert.equal(view(b).choice.cards.length,1);
+  choose(-1,b);
+  assert.ok(a.treasures[1].charged);
+  assert.equal(b.treasures[1].charged,false);
+  assert.equal(g.priorityPlayerIndex,0);
+  assert.equal(g.stack.at(-1).kind,'combatDamage');
+}
+{
+  const {a,b,g,act,resolve,choose}=setup('b2-the_bone');
+  g.monsterDeck.unshift(get('r-lust_for_blood'));
+  b.treasures=[{...get('b2-breakfast'),eternal:false}];
+  act('attack',{target:'deck'});
+  resolve();
+  choose(0);
+  resolve();
+  assert.equal(g.combat.duel,true);
+  b.hp=1;
+  g.stack.at(-1).roll=6;
+  resolve();resolve();resolve();
+  assert.equal(g.combat,null);
+  assert.equal(a.treasures.at(-1).id,get('b2-breakfast').id);
+  assert.equal(b.treasures.length,0);
+}
