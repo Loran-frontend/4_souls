@@ -291,4 +291,86 @@ for(const n of [7,8,9]){
   assert.equal(g.lootDiscard.at(-1),old[0]);
   assert.equal(g.turn,2);
 }
+const wildcard=key=>allCards.find(c=>c.category==='loot' && c.ocrKey.endsWith('-'+key+'.jpg'));
+for(const card of allCards.filter(c=>c.category==='loot')) assert.notEqual(lootRule(card).kind,'manual',card.name);
+{
+  const {act,players,g,resolve,room}=table();
+  const [a]=players;
+  a.treasures=[];
+  a.hand=[find('a_penny'),wildcard('magic_marker')];
+  a.extraLoot=1;
+  act('playLoot',{index:0});
+  const cardId=find('a_penny').id;
+  assert.throws(()=>act('playLoot',{index:0,target:{cardId,value:-1}}));
+  assert.equal(a.hand.length,1);
+  act('playLoot',{index:0,target:{cardId,value:1}});
+  resolve();
+  assert.equal(serializeRoom(room,a.id).game.markerTargets.find(o=>o.card.id===cardId).amount,2);
+  resolve();
+  assert.equal(a.coins,5);
+  assert.equal(lootRule(find('a_penny')).amount,1);
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a,b]=players;
+  const item={...find('sack_of_pennies'),itemKind:'active',charged:true};
+  a.treasures=[];
+  b.treasures=[item,{...find('the_d6'),eternal:true}];
+  a.hand=[wildcard('cracked_key'),wildcard('magic_marker')];
+  a.extraLoot=1;
+  const cardId=item.id;
+  assert.throws(()=>act('playLoot',{index:0,target:{cardId:find('the_d6').id}}));
+  act('playLoot',{index:0,target:{cardId}});
+  resolve();
+  assert.equal(g.itemRooms[0],item);
+  assert.ok(!b.treasures.includes(item));
+  act('playLoot',{index:0,target:{cardId,value:1}});
+  resolve();
+  act('activateItem',{cardId});
+  resolve();
+  assert.equal(a.coins,5);
+  act('endTurn');resolve();resolve();resolve();
+  assert.equal(g.marked[cardId],undefined);
+  assert.equal(item.charged,true);
+  act('activateItem',{cardId},b);resolve();
+  assert.equal(b.coins,4);
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a]=players;
+  a.treasures=[];
+  a.coins=12;
+  const removed=g.shop[0];
+  a.hand=[wildcard('cracked_key')];
+  act('buy',{index:0});
+  act('playLoot',{index:0,target:{cardId:removed.id}});
+  resolve();resolve();
+  assert.equal(g.itemRooms[0],removed);
+  assert.equal(g.shop.length,2);
+  assert.equal(a.coins,12);
+  assert.equal(a.treasures.length,0);
+}
+{
+  const {act,players,g,resolve}=table();
+  const [a]=players;
+  a.treasures=[];
+  const monsterCard=wildcard('monster_card');
+  a.hand=[monsterCard];
+  g.monsterDeck=[find('fly')];
+  const covered=g.activeMonsters[0];
+  act('playLoot',{index:0,target:{monsterId:covered.id}});
+  resolve();
+  assert.equal(g.stack.at(-1).kind,'attackDeclaration');
+  resolve();
+  assert.equal(g.combat.targetId,monsterCard.id);
+  assert.equal(g.activeMonsters[0].name,find('fly').name);
+  g.stack.at(-1).roll=6;
+  resolve();resolve();
+  assert.equal(a.attacksMade,0);
+  assert.equal(g.activeMonsters[0],covered);
+  assert.equal(g.monsterDeck[0],find('fly'));
+  assert.equal(a.hand[0],monsterCard);
+  assert.ok(!g.lootDiscard.includes(monsterCard));
+  assert.ok(!g.monsterDiscard.includes(monsterCard));
+}
 console.log('Rules and private choices passed');

@@ -226,3 +226,10 @@ em {font-style:normal;color:var(--hot)}
   13%,76% {transform:translate(-50%,0);opacity:1}
   100% {transform:translate(-50%,-20px);opacity:0}
 }
+.wild-row {display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.wild-row img {width:52px;border-radius:6px}
+.wild-row small {display:block}
+.wild-actions {display:grid;gap:4px}
+.wild-actions button {color:var(--mint);min-height:44px}
+.wild-actions button:hover {border-color:var(--mint)}
+.marked {background:#302951;color:#dfc7ff;border:1px solid #aa91ed;font-weight:bold;border-radius:6px;padding:1px 5px}

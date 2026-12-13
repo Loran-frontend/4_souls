@@ -39,6 +39,7 @@ function cardView(card, action = '', buttonLabel = '', extraClass = '') {
     <img src="${card.asset}" alt="${escapeHtml(card.name)}" loading="lazy" />
     ${typeLabel}
     <div class="card-name">${escapeHtml(card.name)}</div>
+    ${room?.game?.marked?.[card.id] ? `<span class="marked">✎ ${room.game.marked[card.id]}</span>` : ''}
     <div class="card-set">${escapeHtml(card.set)}</div>
     ${button}
   </article>`;
@@ -172,6 +173,9 @@ document.addEventListener('change', event => {
 
 // Describe the next legal move without changing the state received from the server.
 function blockedReason(card,game) {
+  if(card.kind==='marker' && !game.markerTargets.length) return 'Нет чисел';
+  if(card.kind==='roomItem' && !game.roomCandidates.length) return 'Нет предмета';
+  if(card.kind==='ambush' && !game.activeMonsters.some(m=>m.id!==game.combat?.targetId)) return 'Нет слота';
   const hasRoll=game.stack.some(e=>e.kind==='attackRoll');
   if(['godhead','mini_mush','spoon_bender','lucky_foot','the_d6','book_of_belial'].includes(card.key)
     || ['setRoll','reroll'].includes(card.kind)) return hasRoll?'':'Нужен бросок';
@@ -184,15 +188,43 @@ function blockedReason(card,game) {
   return '';
 }
 
+function wildcardDialog(card,send) {
+  const marker=card.kind==='marker';
+  const options=marker?room.game.markerTargets:room.game.roomCandidates;
+  const revision=room.revision;
+  const actions=({amount},i)=>marker ? [-1,1].map(delta=>{
+    const value=amount+delta;
+    return value<1 || value>6 ? '' : `<button data-option="${i}" data-delta="${delta}">${amount} → ${value}</button>`;
+  }).join('') : `<button data-option="${i}">В комнату</button>`;
+  modalRoot.innerHTML=`<div class="modal-backdrop" data-close-modal>
+    <section class="modal aim" role="dialog" aria-modal="true" aria-label="${escapeHtml(card.name)}">
+      <button class="modal-close" aria-label="Отменить" data-close-modal>×</button>
+      <div class="eyebrow">Выберите карту</div><h2>${escapeHtml(card.name)}</h2>
+      <p class="effect-note">${marker?'Доступные числовые эффекты · изменение действует до конца хода.':'Предмет теряет владельца. Его способностями пользуется тот, кто сейчас ходит.'}</p>
+      ${options.map((o,i)=>`<div class="wild-row"><img src="${o.card.asset}" alt="">
+        <div><strong>${escapeHtml(o.card.name)}</strong><small>${escapeHtml(o.owner||o.label)}</small></div>
+        <div class="wild-actions">${actions(o,i)}</div></div>`).join('')}
+      <button class="wide" data-close-modal>Отмена</button>
+    </section></div>`;
+  modalRoot.querySelector('.modal-close').focus();
+  for(const button of modalRoot.querySelectorAll('[data-option]')) button.onclick=()=>{
+    modalRoot.replaceChildren();
+    if(room?.revision!==revision) return showToast('Положение на столе изменилось');
+    send({cardId:options[Number(button.dataset.option)].card.id,value:marker?Number(button.dataset.delta):undefined});
+  };
+  return true;
+}
+
 function targetDialog(card,send,selected) {
   const key=card.kind || card.key;
+  if(['marker','roomItem'].includes(key)) return wildcardDialog(card,send);
   const both=['bomb','priestess','damage','yum_heart','blood_lust','moms_bra'].includes(key)||card.key==='v_the_hierophant';
-  const monsters=both || ['mr_boom','kill'].includes(key);
+  const monsters=both || ['mr_boom','kill','ambush'].includes(key);
   const players=both || ['death','razor_blade','jawbone','holy_mantle','holy','joker','spades','judgement','strength','empress','chariot','health','justice','shield'].includes(key);
   if(!monsters && !players) return false;
   const revision=room.revision;
   const choices=[];
-  if(monsters) for(const m of room.game.activeMonsters) choices.push({name:m.name,asset:m.asset,hp:m.hp,target:{monsterId:m.id}});
+  if(monsters) for(const m of room.game.activeMonsters) if(key!=='ambush' || m.id!==room.game.combat?.targetId) choices.push({name:m.name,asset:m.asset,hp:m.hp,target:{monsterId:m.id}});
   if(players) for(const p of room.players) {
     if(p.dead || (isMe(p) && ['jawbone','joker','spades'].includes(key))) continue;
     if(key==='judgement' && room.players.some(other=>other.souls>p.souls)) continue;
@@ -356,13 +388,25 @@ function playerBoard(player) {
   return `<section class="panel player-board"><div class="panel-label"><span>Ваше поле</span><span>${player.hp}/${player.maxHp} HP</span></div><div class="board-character">${player.character ? cardView(player.character, '', '', 'character-card') : '<div class="card-empty">персонаж не выбран</div>'}<div class="board-stats"><strong>${escapeHtml(player.name)}</strong><span>¢ ${player.coins} · ♥ ${player.hp}/${player.maxHp}</span><span>⚔ ${player.attack} · души ${player.souls}/4</span><small>${player.characterCharged ? 'персонаж заряжен' : 'персонаж разряжен'}</small></div></div>${player.startingItem ? `<div class="starting-item"><div class="inventory-title"><span>Стартовый предмет</span><small>${player.startingItem.itemKind === 'active' ? 'активный' : 'пассивный'}</small></div>${itemCard(player.startingItem, 'starting-card')}</div>` : ''}${compactCards(player.activeItems || [], 'Активные предметы', 'нет активных предметов')}${compactCards(player.passiveItems || [], 'Пассивные предметы', 'нет пассивных предметов')}${compactCards(player.curses || [], 'Проклятия', 'нет проклятий')}</section>`;
 }
 
+function itemRoomsView(game) {
+  if(!game.itemRooms.length) return '';
+  const mine=isMyTurn() && game.priorityPlayerId===saved.playerId && !game.choice && !game.winner && !currentPlayer().dead;
+  return `<section class="panel room-section"><h2>Комнаты из предметов</h2>
+    <small>Доступны в свой ход · ${escapeHtml(currentPlayer().name)}</small>
+    <div class="inventory-grid">${game.itemRooms.map(item=>{
+      const active=item.itemKind==='active';
+      const ready=mine && active && item.charged!==false;
+      return cardView(item,ready?'activateItem':'',ready?'Активировать':active?'Разряжено':'Пассивно');
+    }).join('')}</div></section>`;
+}
+
 function tableView(canAct) {
   const me = room.players.find(isMe);
   const game = room.game;
   const canBuy = canAct && me.coins >= game.shopPrice && !me.purchaseMade;
   const canBuyDeck = canAct && me.coins >= game.deckPrice && !me.purchaseMade;
   const canAttack = canAct && me.attacksMade < 1 + me.extraAttacks;
-  return `<section class="panel table-section shop-section"><h2>Магазин <small>${me.purchaseMade ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span>?</span><button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && monster.attackable ? 'attack' : '', canAttack && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${canAttack || canAct && game.goldKey ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
+  return `<section class="panel table-section shop-section"><h2>Магазин <small>${me.purchaseMade ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span>?</span><button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && monster.attackable ? 'attack' : '', canAttack && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${canAttack || canAct && game.goldKey ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${itemRoomsView(game)}${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
 }
 
 function choicePanel(choice) {

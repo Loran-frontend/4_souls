@@ -120,6 +120,9 @@ function isMonsterEvent(card) {
 }
 
 const lootEffects = {
+  magic_marker:['marker','Изменить число в эффекте на 1 в пределах от 1 до 6 до конца хода'],
+  cracked_key:['roomItem','Превратить невечный предмет в комнату для активного игрока'],
+  monster_card:['ambush','Накрыть монстра и дополнительно атаковать копию верхней карты колоды монстров'],
   ansuz:['order','Изменить порядок 4 верхних карт добычи'],
   gold_key:['goldKey','Неограниченные атаки колоды монстров до конца хода'],
   get_out_of_jail_card:['silence','Другие игроки не разыгрывают добычу и предметы до конца хода'],
@@ -180,7 +183,63 @@ const trinkets = new Set(['the_left_hand','left_hand','tape_worm','poker_chip','
 const keys = new Map(allCards.map(card=>[card.ocrKey,code(card).replace(/^[^-]+-/,'')]));
 const slug = card => keys.get(card?.ocrKey) ?? code(card).replace(/^[^-]+-/,'');
 const die = () => 1 + Math.floor(Math.random()*6);
-const has = (player, key) => player.treasures.some(card=>slug(card)===key);
+const has = (player, key) => player.treasures.some(card=>slug(card)===key) ||
+  !!player.roomItems?.some(card=>slug(card)===key);
+const roomCandidates=room=>room.game.shop.concat(room.players.flatMap(p=>
+  p.protectedItems ? [] : p.treasures.filter(t=>!t.eternal)));
+const ambushSlots=g=>g.activeMonsters.filter(m=>m.id!==g.combat?.targetId);
+
+const markerLabels={mr_boom:'Урон',razor_blade:'Урон',sack_of_pennies:'Монеты',jawbone:'Кража монет',moms_bra:'Защита',
+  the_map:'Карты монстров',the_blue_map:'Карты сокровищ',the_compass:'Карты добычи',starter_deck:'Добор',the_polaroid:'Добор'};
+const editableItems={mr_boom:1,razor_blade:1,sack_of_pennies:1,jawbone:3,moms_bra:1,
+  the_map:4,the_blue_map:4,the_compass:4,starter_deck:2,the_polaroid:2};
+function markerTargets(room) {
+  const g=room.game;
+  const options=[];
+  for(const e of g.stack) {
+    if(e.kind!=='loot') continue;
+    const rule=lootRule(e.card);
+    if(!['coins','bomb','damage','shield','draw','heal'].includes(rule.kind)) continue;
+    const amount=e.modifiedAmount??rule.amount;
+    if(amount>=1 && amount<=6) options.push({card:e.card,amount,effect:e});
+  }
+  for(const item of [...room.players.flatMap(p=>p.treasures),...g.itemRooms,...g.shop]) {
+    const amount=g.marked[item.id]??editableItems[slug(item)];
+    if(amount) options.push({card:item,amount});
+  }
+  return options;
+}
+function itemAmount(game,item) {
+  return game.marked[item.id]??editableItems[slug(item)];
+}
+function resolveWildcard(room,player,card,kind,target) {
+  const g=room.game;
+  if(kind==='marker') {
+    const match=markerTargets(room).find(o=>o.card.id===target.cardId && o.effect?.id===target.effectId);
+    if(!match) return;
+    const amount=match.amount+target.value;
+    if(amount<1 || amount>6) return;
+    if(match.effect) match.effect.modifiedAmount=amount;
+    else g.marked[match.card.id]=amount;
+    addLog(room,`«${match.card.name}» · ${match.amount} → ${amount} до конца хода.`);
+  } else if(kind==='roomItem') {
+    const item=roomCandidates(room).find(t=>t.id===target.cardId);
+    if(!item) return;
+    const source=[g.shop,...room.players.map(p=>p.treasures)].find(cards=>cards.includes(item));
+    source.splice(source.indexOf(item),1);
+    g.itemRooms.push(item);
+    refill(room);
+    addLog(room,`«${item.name}» становится комнатой для активного игрока.`);
+  } else {
+    const slot=ambushSlots(g).find(m=>m.id===target.monsterId);
+    if(!slot) {g.lootDiscard.push(card);return;}
+    g.activeMonsters[g.activeMonsters.indexOf(slot)]={...card,covered:slot,ambushCard:card,
+      hp:6,maxHp:6,evasion:6,attack:6,souls:0,reward:0};
+    g.pendingAmbush=card.id;
+    addLog(room,'Засада · предстоит дополнительная атака.');
+  }
+}
+
 const dieEffect = game => game.stack.findLast(effect=>effect.kind==='attackRoll');
 const cancellable = game => game.stack.findLast(effect=>['loot','item'].includes(effect.kind));
 function grantCoins(player,amount) {
@@ -206,6 +265,20 @@ function bindTarget(room, player, card, supplied) {
   if (Number.isInteger(supplied?.value)) target.value=supplied.value;
   const key=slug(card);
   const kind=card.category==='loot' ? lootRule(card).kind : key;
+  if(kind==='marker') {
+    const option=markerTargets(room).find(o=>o.card.id===supplied?.cardId);
+    if(!option || ![-1,1].includes(target.value) || option.amount+target.value<1 || option.amount+target.value>6)
+      throw new Error('Выберите доступный эффект и число от 1 до 6');
+    target.cardId=option.card.id;
+    target.effectId=option.effect?.id;
+  }
+  if(kind==='roomItem') {
+    const item=roomCandidates(room).find(t=>t.id===supplied?.cardId);
+    if(!item) throw new Error('Выберите невечный предмет');
+    target.cardId=item.id;
+  }
+  if(kind==='ambush' && !ambushSlots(game).some(m=>m.id===target.monsterId))
+    throw new Error('Выберите слот вне боя');
   if (['godhead','mini_mush','spoon_bender','lucky_foot'].includes(kind)) {
     const effect=dieEffect(game);
     if(!effect) throw new Error('В стеке нет броска атаки');
@@ -264,6 +337,7 @@ function specialLoot(room,player,card,rule,target) {
   const monster=selectedMonster(game,target);
   const roll=()=>game.lastRoll=die();
   switch(rule.kind) {
+    case 'marker': case 'roomItem': case 'ambush': resolveWildcard(room,player,card,rule.kind,target);return true;
     case 'goldKey': activePlayer(room).goldKey=true;break;
     case 'silence': game.silence=player.id;break;
     case 'holy': receiver.preventDeath=true;break;
@@ -282,7 +356,8 @@ function specialLoot(room,player,card,rule,target) {
         const i=game.activeMonsters.indexOf(victim);
         if(victim.covered) game.activeMonsters[i]=victim.covered;
         else game.activeMonsters.splice(i,1);
-        game.monsterDeck.push(allCards.find(c=>c.id===victim.id));
+        if(victim.copied) activePlayer(room).hand.push(victim.ambushCard);
+        else game.monsterDeck.push(allCards.find(c=>c.id===victim.id));
         game.combat=null;
         game.stack=game.stack.filter(e=>!['combatDamage','playerDamage','attackRoll'].includes(e.kind));
         refill(room);
@@ -385,7 +460,9 @@ function specialLoot(room,player,card,rule,target) {
         const i=game.activeMonsters.indexOf(m);
         if(m.covered) game.activeMonsters[i]=m.covered;
         else game.activeMonsters.splice(i,1);
-        game.monsterDiscard.push(allCards.find(c=>c.id===m.id));
+        if(m.copied) activePlayer(room).hand.push(m.ambushCard);
+        else if(m.ambushCard) game.lootDiscard.push(m.ambushCard);
+        else game.monsterDiscard.push(allCards.find(c=>c.id===m.id));
       }
       refill(room);break;
     case 'order': {
@@ -684,6 +761,7 @@ function setupGame(room) {
     shopSlots: 2,
     monsterSlots: 2,
     activeMonsters: [],
+    itemRooms: [], marked:{},
     activeRoom: roomsDeck.shift() || null,
     lastRoll: null,
     combat: null,
@@ -755,7 +833,7 @@ function refill(room) {
   }
 }
 
-function resolveMonsterEvent(room, card) {
+function resolveMonsterEvent(room, card, copy=false) {
   const game = room.game;
   const name = String(card?.name || '').toLowerCase().replace(/ё/g, '');
   const text = cardText(card).toLowerCase().replace(/ё/g, '');
@@ -792,7 +870,7 @@ function resolveMonsterEvent(room, card) {
       else gain();
     }
     addLog(room, `«${card.name}» · бросок ${die}`);
-    game.monsterDiscard.push(card);
+    if(!copy) game.monsterDiscard.push(card);
     return;
   }
   if (['b2-troll_bombs','b2-mega_troll_bomb','b2-ambush','b2-shop_upgrade','b2-xl_fLoor'].includes(key)) {
@@ -802,11 +880,12 @@ function resolveMonsterEvent(room, card) {
     if (key==='b2-xl_fLoor') game.monsterSlots++;
     if (!key.includes('troll')) current.extraAttacks += key==='b2-ambush' ? 2 : 1;
     addLog(room, `Событие «${card.name}»`);
-    game.monsterDiscard.push(card);
+    if(!copy) game.monsterDiscard.push(card);
     return;
   }
   if (name.startsWith('проклятие')) {
     const player = activePlayer(room);
+    if(copy) return;
     player.curses.push(card);
     addLog(room, `Проклятие «${card.name}» получает ${player.name}.`, 'bad');
     return;
@@ -830,7 +909,7 @@ function resolveMonsterEvent(room, card) {
     player.extraAttacks = (player.extraAttacks || 0) + 1;
     addLog(room, `Событие «${card.name}»: активный игрок получает дополнительную атаку.`, 'system');
   }
-  game.monsterDiscard.push(card);
+  if(!copy) game.monsterDiscard.push(card);
 }
 
 function drawMonsterCard(room, attack = false) {
@@ -928,21 +1007,21 @@ function resolveItemEffect(room, player, item, target = null) {
   }
   if(key==='jawbone') {
     const victim=selectedPlayer(room,player,target);
-    const amount=Math.min(victim.coins,3);
+    const amount=Math.min(victim.coins,itemAmount(game,item));
     victim.coins-=amount;
     player.coins+=amount;
     return;
   }
   if(key==='mr_boom') {
     const m=selectedMonster(game,target);
-    if(m) damageMonster(room,m,1,item.name);
+    if(m) damageMonster(room,m,itemAmount(game,item),item.name);
     return;
   }
-  if(key==='razor_blade') return applyPlayerDamage(room,selectedPlayer(room,player,target),1);
-  if(key==='sack_of_pennies') return grantCoins(player,1);
+  if(key==='razor_blade') return applyPlayerDamage(room,selectedPlayer(room,player,target),itemAmount(game,item));
+  if(key==='sack_of_pennies') return grantCoins(player,itemAmount(game,item));
   if(key==='moms_bra') {
     const chosen=key==='moms_bra' && target.monsterId ? selectedMonster(game,target) : selectedPlayer(room,player,target);
-    if(chosen) chosen.damageProtection=(chosen.damageProtection||0)+1;
+    if(chosen) chosen.damageProtection=(chosen.damageProtection||0)+itemAmount(game,item);
     return;
   }
   if(key==='book_of_sin' || key==='mystery_sack' || key==='the_d100') {
@@ -1054,9 +1133,10 @@ function selectedPlayer(room, fallback, target) {
   return target?.playerId ? room.players.find((player) => player.id === target.playerId) || fallback : fallback;
 }
 
-function resolveLootEffect(room, player, card, target = null) {
+function resolveLootEffect(room, player, card, target = null, modifiedAmount) {
   const game = room.game;
   const rule = lootRule(card);
+  if(modifiedAmount) rule.amount=modifiedAmount;
   if (specialLoot(room,player,card,rule,target)) return;
   if (rule.kind === 'heal') player.hp = Math.min(player.maxHp, player.hp + rule.amount);
   else if (rule.kind === 'draw') drawLoot(room, player, rule.amount);
@@ -1203,7 +1283,7 @@ function stackLabel(effect) {
   if (effect.kind === 'playerDamage') return `Урон игроку: ${effect.amount}`;
   if (effect.kind === 'playerDeath') return `Смерть: ${effect.sourceName}`;
   if (effect.kind === 'lootDraw') return `Добыча · ${effect.sourceName} × ${effect.amount}`;
-  if (effect.kind === 'loot') return `Добыча: ${effect.card?.name || 'карта'}`;
+  if (effect.kind === 'loot') return `Добыча: ${effect.card?.name || 'карта'}${effect.modifiedAmount ? ' · ✎ '+effect.modifiedAmount : ''}`;
   if (effect.kind === 'character') return 'Активация персонажа';
   if (effect.kind === 'item') return `Предмет: ${effect.card?.name || 'карта'}`;
   if (effect.kind === 'purchase') return `Покупка: ${effect.cardName || 'верх колоды'}`;
@@ -1237,7 +1317,10 @@ function beginTurn(room) {
   const game = room.game;
   const player = activePlayer(room);
   if (!player) return;
+  for(const p of room.players) p.roomItems=p===player?game.itemRooms:null;
+  for(const item of game.itemRooms) if(item.itemKind==='active') item.charged=true;
   game.phase = 'starting';
+  game.pendingAmbush=null;
   game.endTurnRequested = false;
   game.endDiscards = 0;
   game.endItems = null;
@@ -1269,7 +1352,15 @@ function beginTurn(room) {
 // resumes after a private choice without triggering the end effects again.
 function advanceEnd(room) {
   const g=room.game;
-  if(!g.endTurnRequested || g.stack.length || g.choice || g.winner) return;
+  if(g.stack.length || g.choice || g.winner) return;
+  if(g.pendingAmbush && !g.combat && !activePlayer(room).dead) {
+    const monster=g.activeMonsters.find(m=>m.id===g.pendingAmbush);
+    g.pendingAmbush=null;
+    const attacker=activePlayer(room);
+    if(monster) return putOnStack(room,{kind:'attackDeclaration',playerId:attacker.id,sourceName:attacker.name,
+      target:'active',targetId:monster.id,targetName:monster.name});
+  }
+  if(!g.endTurnRequested) return;
   const player=activePlayer(room);
   if(g.phase!=='ending') {
     g.phase='ending';
@@ -1293,7 +1384,7 @@ function advanceEnd(room) {
 
 function resolveEndEffects(room,player) {
   const game=room.game;
-  game.endItems=player.treasures.filter(item=>endItemKeys.has(slug(item)));
+  game.endItems=player.treasures.concat(game.itemRooms).filter(item=>endItemKeys.has(slug(item)));
   const zone=slug(game.activeRoom);
   if(zone==='bum_bo_is_loose') player.coins=Math.max(0,player.coins-1);
   if(zone==='butter_fingers') game.endDiscards++;
@@ -1313,10 +1404,10 @@ function resolveEndItem(room,player,item) {
   const g=room.game;
   const key=slug(item);
   const deck=inspectionDecks.get(key);
-  if(deck) return openChoice(room,player,'order',g[deck].slice(0,4),deck);
+  if(deck) return openChoice(room,player,'order',g[deck].slice(0,itemAmount(g,item)),deck);
   if(key==='goat_head') return openChoice(room,player,'exchange',[...player.hand]);
-  if(key==='starter_deck' && player.hand.length>=8) drawLoot(room,player,2);
-  if(key==='the_polaroid' && !player.hand.length) drawLoot(room,player,2);
+  if(key==='starter_deck' && player.hand.length>=8) drawLoot(room,player,itemAmount(g,item));
+  if(key==='the_polaroid' && !player.hand.length) drawLoot(room,player,itemAmount(g,item));
   if(key==='edens_blessing' && !player.coins) grantCoins(player,6);
 }
 
@@ -1348,6 +1439,7 @@ function passTurn(room) {
 
   refill(room);
   if (!game.extraTurn) game.activePlayerIndex = (game.activePlayerIndex + 1) % room.players.length;
+  game.marked={};
   game.sunTurn=Boolean(game.extraTurn);
   game.extraTurn=false;
   game.turn += 1;
@@ -1490,7 +1582,9 @@ function resolveMonsterDeath(room, monster) {
   }
   game.monsterKilledThisTurn = true;
   const original = allCards.find(card => card.id === monster.id);
-  if (!monster.souls && original) game.monsterDiscard.push(original);
+  if(monster.copied) player.hand.push(monster.ambushCard);
+  else if(monster.ambushCard) game.lootDiscard.push(monster.ambushCard);
+  else if (!monster.souls && original) game.monsterDiscard.push(original);
   resolveMonsterDeathEffect(room, monster, player);
   refill(room);
   addLog(room, `${player.name} побеждает «${monster.name}»: +${reward}¢, +${loot} добычи, +${monster.souls} душ${monster.souls === 1 ? 'а' : 'и'}${monster.treasures ? ` и ${multiplier*monster.treasures} сокровище` : ''}.`, 'good');
@@ -1529,6 +1623,22 @@ function resolveEffect(room) {
       monster = revealed;
     } else monster = game.activeMonsters.find((item) => item.id === effect.targetId);
     if (!monster) { addLog(room, 'Атака не находит цель и прекращается.', 'bad'); return; }
+    if(monster.ambushCard && !monster.copied) {
+      const revealed=game.monsterDeck[0];
+      if(revealed && isMonsterEvent(revealed)) {
+        const i=game.activeMonsters.indexOf(monster);
+        game.activeMonsters[i]=monster.covered;
+        resolveMonsterEvent(room,revealed,true);
+        activePlayer(room).hand.push(monster.ambushCard);
+        addLog(room,`Засада открывает событие «${revealed.name}». Карта возвращена в руку.`);
+        return;
+      }
+      if(revealed) {
+        monster={...revealed,...cardStats(revealed),id:monster.id,covered:monster.covered,
+          ambushCard:monster.ambushCard,copied:true};
+        game.activeMonsters[game.activeMonsters.findIndex(m=>m.id===monster.id)]=monster;
+      }
+    }
     if (!monsterCanBeAttacked(monster)) { addLog(room, `«${monster.name}» нельзя атаковать; атака прекращается.`, 'bad'); return; }
     game.combat = { playerId: effect.playerId, playerName: effect.sourceName, targetId: monster.id, targetName: monster.name, rolls: 0, hit: null, damage: null };
     putOnStack(room, { kind: 'attackRoll', playerId: effect.playerId, sourceName: effect.sourceName, roll: 1 + Math.floor(Math.random() * 6) });
@@ -1607,19 +1717,22 @@ function resolveEffect(room) {
     if (player) { player.extraLoot += 1; addLog(room, `${player.name} активирует персонажа и получает дополнительную добычу.`); }
   } else if (effect.kind === 'item') {
     const player = room.players.find((item) => item.id === effect.playerId);
-    const item = player?.treasures.find((card) => card.id === effect.itemId);
+    const item = player?.treasures.concat(game.itemRooms).find((card) => card.id === effect.itemId);
     if (player && item) resolveItemEffect(room, player, item, effect.target);
   } else if (effect.kind === 'loot') {
     const player = room.players.find((item) => item.id === effect.playerId);
     if (!player) return;
-    resolveLootEffect(room, player, effect.card, effect.target);
-    if (!['soul','trinket','sun'].includes(lootRule(effect.card).kind)) game.lootDiscard.push(effect.card);
+    resolveLootEffect(room, player, effect.card, effect.target, effect.modifiedAmount);
+    if (!['soul','trinket','sun','ambush'].includes(lootRule(effect.card).kind)) game.lootDiscard.push(effect.card);
   } else if (effect.kind === 'purchase') {
     const player = room.players.find((item) => item.id === effect.playerId);
     const price=player && priceOf(game,player,effect.source);
     if (!player || player.coins < price) { addLog(room, 'Покупка не разрешилась: недостаточно монет.', 'bad'); return; }
     let card;
-    if (effect.source === 'shop') card = game.shop[effect.index];
+    if (effect.source === 'shop') {
+      effect.index=game.shop.findIndex(c=>c.id===effect.cardId);
+      card=game.shop[effect.index];
+    }
     else card = drawTreasureCard(room);
     if (!card) return;
     player.coins -= price;
@@ -1663,6 +1776,10 @@ function serializeRoom(room, viewerId) {
       shopPrice:priceOf(game,activePlayer(room),'shop'), deckPrice:priceOf(game,activePlayer(room),'deck'),
       silence:game.silence, freeShop:!!game.freeShop, goldKey:!!activePlayer(room).goldKey, phase: game.phase, turn: game.turn, activePlayerIndex: game.activePlayerIndex,
       shop: game.shop.map(publicCard), activeMonsters: game.activeMonsters.map(publicMonster),
+      itemRooms:game.itemRooms.map(publicCard), marked:game.marked,
+      markerTargets:markerTargets(room).map(o=>({card:publicCard(o.card),amount:o.amount,
+        label:o.effect?'В стеке · '+o.effect.sourceName:markerLabels[slug(o.card)]})),
+      roomCandidates:roomCandidates(room).map(t=>({card:publicCard(t),owner:room.players.find(p=>p.treasures.includes(t))?.name||'Магазин'})),
       activeRoom: publicCard(game.activeRoom), lastRoll: game.lastRoll, combat: game.combat,
       stack: game.stack.map(publicStackEffect), priorityPlayerId: room.players[game.priorityPlayerIndex]?.id || null,
       passedPlayers: game.passedPlayers.map((id) => room.players.find((player) => player.id === id)?.name || id),
@@ -1876,7 +1993,7 @@ function applyAction(room, player, body) {
       } else if (body.type === 'activateItem') {
         if (!game || !hasPriority || player.dead) throw new Error('Предмет сейчас нельзя активировать');
         validateTarget(room, payload.target);
-        const item = player.treasures.find((card) => card.id === payload.cardId && (card.itemKind || itemKind(card)) === 'active');
+        const item = player.treasures.concat(player.roomItems||[]).find((card) => card.id === payload.cardId && (card.itemKind || itemKind(card)) === 'active');
         if (!item) throw new Error('Активный предмет не найден');
         if (item.charged === false) throw new Error('Предмет разряжен до начала следующего хода');
         const bound=bindTarget(room,player,item,payload.target);
@@ -1903,7 +2020,7 @@ function applyAction(room, player, body) {
           if (!Number.isInteger(index) || index<0) throw new Error('Неверный номер карты');
           const card = game.shop[index]; if (!card) throw new Error('Предмет не найден');
           player.purchaseMade = true;
-          putOnStack(room, { kind: 'purchase', playerId: player.id, sourceName: player.name, source: 'shop', index, cardName: card.name });
+          putOnStack(room, { kind: 'purchase', playerId: player.id, sourceName: player.name, source: 'shop', index, cardId:card.id, cardName: card.name });
         } else {
           if (!game.treasureDeck.length && !game.treasureDiscard.length) throw new Error('Колода сокровищ пуста');
           player.purchaseMade = true;
@@ -1938,6 +2055,12 @@ function botMove(room, player) {
   }
   if (game.stack.length) {
     const effect=game.stack.at(-1);
+    if(!player.dead && (!game.silence || game.silence===player.id) && effect.kind==='loot' &&
+       effect.playerId===player.id && player.lootPlayed<Number(activePlayer(room)===player)+player.extraLoot) {
+      const index=player.hand.findIndex(card=>slug(card)==='magic_marker');
+      if(index>=0 && markerTargets(room).some(o=>o.effect===effect && o.amount<6))
+        return {type:'playLoot',payload:{index,target:{cardId:effect.card.id,value:1}}};
+    }
     if ((!game.silence || game.silence===player.id) && effect.kind==='attackRoll' && effect.playerId===player.id) {
       const m=topMonster(room,game.combat);
       if (m && effect.roll<m.evasion && player.startingItem?.charged) {
@@ -1951,8 +2074,12 @@ function botMove(room, player) {
   if (!player.dead) {
     if ((player.coins >= priceOf(game,player,'shop')) && !player.purchaseMade && game.shop.length) return {type:'buy',payload:{index:0}};
     const canPlay = !game.silence || game.silence===player.id;
+    if(canPlay) {
+      const pennies=game.itemRooms.find(item=>slug(item)==='sack_of_pennies' && item.charged!==false);
+      if(pennies) return {type:'activateItem',payload:{cardId:pennies.id}};
+    }
     if (canPlay && player.lootPlayed < 1+player.extraLoot) {
-      const index = player.hand.findIndex(card => !['manual','setRoll','reroll','temperance','cancel','trade','judgement','death','end','escape','joker','spades','copy'].includes(lootRule(card).kind));
+      const index = player.hand.findIndex(card => !['marker','roomItem','ambush','manual','setRoll','reroll','temperance','cancel','trade','judgement','death','end','escape','joker','spades','copy'].includes(lootRule(card).kind));
       if (index >= 0) {
         const rule = lootRule(player.hand[index]);
         const payload = {index};
@@ -1963,6 +2090,16 @@ function botMove(room, player) {
         }
         return {type:'playLoot',payload};
       }
+      const keyIndex=player.hand.findIndex(c=>slug(c)==='cracked_key');
+      if(keyIndex>=0) {
+        const item=roomCandidates(room).find(t=>!player.treasures.includes(t) &&
+          ['brimstone','breakfast','sack_of_pennies','dinner','meat','synthoil'].includes(slug(t)));
+        if(item) return {type:'playLoot',payload:{index:keyIndex,target:{cardId:item.id}}};
+      }
+      const ambush=player.hand.findIndex(c=>slug(c)==='monster_card');
+      const slot=ambushSlots(game)[0];
+      if(ambush>=0 && slot && player.hp>=2 && game.monsterDeck.length)
+        return {type:'playLoot',payload:{index:ambush,target:{monsterId:slot.id}}};
     }
     if (canPlay && player.characterCharged && player.hand.some(c=>['coins','bomb','soul','treasure'].includes(lootRule(c).kind))) return {type:'activateCharacter'};
     if ((player.attacksMade || 0) < 1 + (player.extraAttacks || 0)) {
