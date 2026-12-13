@@ -10,6 +10,8 @@ function setup(key) {
   const g=room.game;
   const choose=(index,who=a)=>act('choose',{index},who);
   const resolve=()=>{for(const p of players) act('passPriority',{},players[g.priorityPlayerIndex]);};
+  // Isolate each scenario from Eden's random passive and start triggers.
+  if(g.choice?.kind==='eden') g.choice.cards[0]=get('b2-mr_boom');
   if(g.choice) choose(0,players[g.priorityPlayerIndex]);
   resolve();
   const item={...get(key),charged:true,itemKind:'active'};
@@ -134,7 +136,6 @@ function setup(key) {
   assert.equal(g.lootDiscard.filter(c=>c.id===get('b2-a_penny').id).length,1);
 }
 
-console.log('Ability costs, private choices and counters passed');
 
 function reveal(key) {
   const ctx=setup('b2-the_bone');
@@ -197,6 +198,7 @@ function reveal(key) {
 {
   const {a,b,g,act,resolve,choose,view}=setup('b2-the_bone');
   a.treasures.push({...get('b2-trinity_shield')});
+  g.activeMonsters[0]={...get('b2-fly'),hp:1,maxHp:1,evasion:2,attack:1,souls:0,reward:1};
   act('attack',{target:0});
   act('passPriority');
   assert.ok(view(b).trinity);
@@ -234,3 +236,59 @@ function reveal(key) {
   assert.equal(a.treasures.at(-1).id,get('b2-breakfast').id);
   assert.equal(b.treasures.length,0);
 }
+{
+  const {a,b,item,use,resolve}=setup('b2-contract_from_below');
+  const another={...get('b2-breakfast')};
+  const prize={...get('b2-dinner')};
+  a.treasures.push(another);
+  b.treasures.push(prize);
+  assert.throws(()=>use('stealItem',[item.id,item.id]));
+  assert.throws(()=>use('stealItem',[item.id,prize.id]));
+  assert.equal(a.treasures.length,2);
+  use('stealItem',[item.id,another.id]);
+  assert.equal(a.treasures.length,0);
+  resolve();
+  assert.equal(a.treasures[0],prize);
+  assert.equal(b.treasures.length,0);
+}
+{
+  const {a,b,g,act,item,moves,resolve}=setup('b2-placebo');
+  const source={...get('b2-sack_of_pennies'),itemKind:'active',charged:false};
+  b.treasures.push(source);
+  const move=moves().find(m=>JSON.parse(m.id)[1]===source.id);
+  act('activateItem',{cardId:item.id,ability:move.id});
+  resolve();
+  assert.ok(a.coins>3);
+  assert.equal(item.charged,false);
+  assert.equal(source.charged,false);
+  assert.equal(g.stack.length,0);
+}
+{
+  const {a,b,g,act,resolve,view}=setup('b2-theres_options');
+  a.coins=30;
+  assert.equal(view().topTreasure.id,g.treasureDeck[0].id);
+  assert.equal(view(b).topTreasure,undefined);
+  for(let i=0;i<2;i++) {
+    assert.ok(view().shop.length);
+    act('buy',{index:0});
+    resolve();
+  }
+  assert.throws(()=>act('buy',{index:0}),/Покупка/);
+}
+{
+  const {a,b,g,act,resolve,view,choose}=setup('b2-mr_boom');
+  b.treasures=[get('b2-shadow')];
+  a.treasures.push({...get('b2-sack_of_pennies')});
+  g.monsterDeck.unshift(get('b2-troll_bombs'));
+  a.hp=1;
+  act('attack',{target:'deck'});
+  resolve();resolve();
+  assert.equal(view(b).choice.kind,'shadow');
+  assert.equal(view().choice.cards,undefined);
+  choose(0,b);
+  const lost=a.hand[0], cash=b.coins;
+  choose(0);
+  assert.equal(b.hand.at(-1),lost);
+  assert.equal(b.coins,cash+1);
+}
+console.log('Ability costs, private choices, reactions and counters passed');

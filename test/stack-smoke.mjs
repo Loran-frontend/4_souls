@@ -25,8 +25,9 @@ let state = (await action(roomId, created.playerId, 'start')).room;
 if (state.game.choice) {
   const who=state.game.priorityPlayerId;
   const {room:privateView}=await request(`/api/rooms/${roomId}?playerId=${encodeURIComponent(who)}`);
-  const index=privateView.game.choice.cards.findIndex(c=>c.key!=='bobs_brain');
-  state=(await action(roomId,who,'choose',{index})).room;
+  const index=privateView.game.choice.cards.findIndex(c=>!['bobs_brain','restock','dark_bum'].includes(c.key));
+  state=(await action(roomId,who,'choose',{index:index<0?privateView.game.choice.cards.findIndex(c=>c.key==='restock'):index})).room;
+  if(state.game.choice?.kind==='restock') state=(await action(roomId,who,'choose',{index:-1})).room;
 }
 state = (await request(`/api/rooms/${roomId}?playerId=${encodeURIComponent(created.playerId)}`)).room;
 const initialLoot=state.players[0].extraLoot;

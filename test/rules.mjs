@@ -9,6 +9,8 @@ function table(count=2) {
   const act=(type,payload={},player=players[0])=>applyAction(room,player,{type,payload});
   act('start');
   const g=room.game;
+  // Isolate each scenario from Eden's random passive and start triggers.
+  if(g.choice?.kind==='eden') g.choice.cards[0]=find('mr_boom');
   if(g.choice) act('choose',{index:0},players[g.priorityPlayerIndex]);
   const pass=()=>act('passPriority',{},players[g.priorityPlayerIndex]);
   const resolve=()=>{ for(let i=0;i<count;i++) pass(); };

@@ -40,7 +40,8 @@ with sync_playwright() as pw:
     for tab in (a,b):
         if tab.locator('[data-action=choose]:enabled').count():
             assert tab.locator('[data-action=choose]:enabled').count()==3
-            tab.locator('[data-action=choose]:enabled').nth(1).click()
+            pick=tab.locator('.choose .card').evaluate_all("cards=>cards.findIndex(c=>JSON.parse(decodeURIComponent(c.dataset.card)).key!=='restock')")
+            tab.locator('[data-action=choose]:enabled').nth(pick).click()
             break
     a.click('[data-action=passPriority]')
     b.click('[data-action=passPriority]')
@@ -69,7 +70,7 @@ with sync_playwright() as pw:
     if solo.locator('[data-action=choose]:enabled').count():
         # Keep the first combat deterministic when Eden can take Bob's Brain.
         eden = solo.locator('.choose .card')
-        pick = eden.evaluate_all("cards=>cards.findIndex(c=>JSON.parse(decodeURIComponent(c.dataset.card)).key!=='bobs_brain')")
+        pick = eden.evaluate_all("cards=>cards.findIndex(c=>!['bobs_brain','restock'].includes(JSON.parse(decodeURIComponent(c.dataset.card)).key))")
         assert pick >= 0
         eden.nth(pick).locator('[data-action=choose]').click()
     solo.click('[data-action=passPriority]:enabled')

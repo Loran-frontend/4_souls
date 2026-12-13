@@ -262,3 +262,5 @@ em {font-style:normal;color:var(--hot)}
 .hand.choice-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(110px,100%),1fr));max-height:46dvh;overflow:auto;scroll-snap-type:none;overscroll-behavior:contain}
 .choice-grid .card[hidden] {display:none}
 .counter.badge-list {top:38px}
+.ability-list [data-sacrifice][aria-pressed=true],.ability-list [data-confirm]:enabled {border-color:#ff907e;background:#512f35;color:#ffd2c9}
+.visible-deck>button {width:100%;margin-top:5px}
