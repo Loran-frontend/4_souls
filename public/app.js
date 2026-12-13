@@ -34,7 +34,7 @@ function cardView(card, action = '', buttonLabel = '', extraClass = '') {
   if (!card) return '<div class="card-empty">Карта не появилась</div>';
   const button = action ? `<button class="card-action js-action" data-action="${action}" data-index="${card.__index ?? ''}" data-card-id="${escapeHtml(card.id)}">${buttonLabel}</button>` : '';
   const typeLabel = card.itemKind === 'active' ? '<span class="card-kind active-kind">активный</span>' : card.itemKind === 'passive' ? '<span class="card-kind passive-kind">пассивный</span>' : '';
-  return `<article class="card ${extraClass}" data-card-id="${escapeHtml(card.id)}" data-card='${encodeURIComponent(JSON.stringify(card))}'>
+  return `<article class="card ${extraClass}" data-card-id="${escapeHtml(card.id)}" data-card='${encodeURIComponent(JSON.stringify(card)).replaceAll("'", "%27")}'>
     <img src="${card.asset}" alt="${escapeHtml(card.name)}" loading="lazy" />
     ${typeLabel}
     <div class="card-name">${escapeHtml(card.name)}</div>
@@ -124,17 +124,42 @@ function connectRoomStream() {
   if (!saved.roomId || !saved.playerId) return;
   roomStream = new EventSource(`/api/rooms/${saved.roomId}/events?playerId=${encodeURIComponent(saved.playerId)}`);
   roomStream.addEventListener('state', (event) => { room = JSON.parse(event.data); renderRoom(); });
-  roomStream.onerror = () => {};
+  roomStream.onerror = () => showToast('Связь потеряна. Переподключаемся…');
 }
+
+function tableControls() {
+  const missing = room.players.filter(p => !p.connected);
+  if (missing.length && !room.game?.winner) return `<div class="waiting" role="status">Пауза · ждём возвращения<br>${missing.map(p => escapeHtml(p.name)).join(', ')}</div>`;
+  if (saved.playerId !== room.hostId || room.game?.winner) return '';
+  const others = room.players.filter(p => !p.bot && p.id !== saved.playerId);
+  return `<div class="seat-tools">
+    ${!room.game && room.players.length < room.maxPlayers ? '<button class="btn js-action" data-action="addBot">＋ Добавить бота</button>' : ''}
+    ${!room.game && room.players.some(p => p.bot) ? '<button class="btn js-action" data-action="removeBot">− Убрать бота</button>' : ''}
+    ${others.length ? `<select aria-label="Передать права хоста" id="host-select"><option value="">Передать права…</option>${others.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}</select>` : ''}
+  </div>`;
+}
+
+document.addEventListener('change', event => {
+  if (event.target.id === 'host-select' && event.target.value) performAction('transferHost', {id:event.target.value});
+});
 
 function renderRoom() {
   if (!room) return renderLanding();
   const topRight = `<span class="status-dot"></span><span class="topbar-room">комната <strong>${escapeHtml(room.id)}</strong></span><button class="btn btn-ghost" data-home="true">Выйти</button>`;
-  app.innerHTML = `<div class="room-app">${topbar(topRight)}<main class="room-layout"><div class="room-heading"><div><div class="eyebrow">${room.status === 'playing' ? 'забег идет' : 'комната ожидания'}</div><h1>${escapeHtml(room.name)}</h1></div><div class="room-code">код комнаты <strong>${escapeHtml(room.id)}</strong></div></div>${room.game ? gameView() : lobbyView()}</main></div>`;
+  const positions = ['.room-layout','.left-rail','.center-column','.right-rail','.hand'].map(selector => {
+    const node = document.querySelector(selector);
+    return [selector,node?.scrollTop || 0,node?.scrollLeft || 0];
+  });
+  const selected = document.querySelector('#target-monster')?.value;
+  app.innerHTML = `<div class="room-app">${topbar(topRight)}<main class="room-layout"><div class="room-heading"><div><div class="eyebrow">${room.status === 'playing' ? 'забег идет' : 'комната ожидания'}</div><h1>${escapeHtml(room.name)}</h1></div>${tableControls()}<div class="room-code">код комнаты <strong>${escapeHtml(room.id)}</strong></div></div>${room.game ? gameView() : lobbyView()}</main></div>`;
+  for (const [selector,y,x] of positions) document.querySelector(selector)?.scrollTo(x,y);
+  const target = document.querySelector('#target-monster');
+  if (selected && target && [...target.options].some(o => o.value === selected)) target.value = selected;
+  if (room.game?.winner || room.players.some(p => !p.connected)) app.querySelectorAll('.js-action').forEach(button => button.disabled = true);
 }
 
 function lobbyView() {
-  return `<section class="lobby-grid"><div class="lobby-panel"><div class="eyebrow">игроки · ${room.players.length}/${room.maxPlayers}</div><h2>Кто идет в подвал?</h2><div class="players-lobby">${room.players.map((player) => `<div class="player-tile"><span class="avatar" style="background:${player.color}">${initials(player.name)}</span><div><strong>${escapeHtml(player.name)} ${player.id === room.hostId ? '✦' : ''}</strong><small>${player.id === saved.playerId ? 'это вы' : player.connected ? 'подключен' : 'отошел от стола'}</small></div></div>`).join('')}</div><div style="margin-top:24px;display:flex;gap:10px;align-items:center"><button class="btn btn-primary js-action" data-action="start" ${room.hostId !== saved.playerId ? 'disabled' : ''}>${room.hostId === saved.playerId ? 'Начать игру' : 'Ждем хоста'} <span>→</span></button><span class="muted" style="font-size:12px">минимум 1 игрок для тестового стола</span></div></div><aside class="lobby-panel"><div class="eyebrow">состав забега</div><h2>Выбранные дополнения</h2><div class="extension-chips">${room.expansionLabels.map((label) => `<span class="chip">${escapeHtml(label)}</span>`).join('')}</div><p class="lobby-tip" style="margin-top:22px">Колоды собираются из русских изображений в этой папке. В игре можно читать текст на карте, открыв её крупно. Комната и выбранные наборы будут одинаковыми для всех игроков.</p><div class="rules"><strong>Цикл хода:</strong><br />зарядить предметы → получить 1 добычу → сыграть добычу, купить за 10¢ или атаковать → завершить ход.</div></aside></section>`;
+  return `<section class="lobby-grid"><div class="lobby-panel"><div class="eyebrow">игроки · ${room.players.length}/${room.maxPlayers}</div><h2>Кто идет в подвал?</h2><div class="players-lobby">${room.players.map((player) => `<div class="player-tile"><span class="avatar" style="background:${player.color}">${initials(player.name)}</span><div><strong>${escapeHtml(player.name)} ${player.id === room.hostId ? '✦' : ''}</strong><small>${player.id === saved.playerId ? 'это вы' : player.bot ? 'автоматический игрок' : player.connected ? 'подключен' : 'отошел от стола'}</small></div></div>`).join('')}</div><div style="margin-top:24px;display:flex;gap:10px;align-items:center"><button class="btn btn-primary js-action" data-action="start" ${room.hostId !== saved.playerId ? 'disabled' : ''}>${room.hostId === saved.playerId ? 'Начать игру' : 'Ждем хоста'} <span>→</span></button><span class="muted" style="font-size:12px">Для игры одному добавьте бота</span></div></div><aside class="lobby-panel"><div class="eyebrow">состав забега</div><h2>Выбранные дополнения</h2><div class="extension-chips">${room.expansionLabels.map((label) => `<span class="chip">${escapeHtml(label)}</span>`).join('')}</div><p class="lobby-tip" style="margin-top:22px">Колоды собираются из русских изображений в этой папке. В игре можно читать текст на карте, открыв её крупно. Комната и выбранные наборы будут одинаковыми для всех игроков.</p><div class="rules"><strong>Цикл хода:</strong><br />зарядить предметы → получить 1 добычу → сыграть добычу, купить за 10¢ или атаковать → завершить ход.</div></aside></section>`;
 }
 
 function gameView() {
@@ -171,7 +196,7 @@ function actionBar(canAct, stackEmpty, hasPriority) {
 }
 
 function handView(me, canAct) {
-  const canPlay = Boolean(me && (canAct || room.game.stack.length) && room.game.priorityPlayerId === saved.playerId);
+  const canPlay = Boolean(me && !me.dead && me.lootPlayed < Number(isMyTurn()) + me.extraLoot && (canAct || room.game.stack.length) && room.game.priorityPlayerId === saved.playerId);
   return `<section class="panel hand-panel"><div class="panel-label"><span>Ваша добыча · ${me?.hand?.length || 0}/10+</span><span>${canPlay ? 'можно сыграть карту или передать приоритет' : 'карты скрыты от других'}</span></div><div class="hand">${me?.hand?.length ? me.hand.map((card, index) => { card.__index = index; return cardView(card, canPlay ? 'playLoot' : '', canPlay ? 'разыграть' : ''); }).join('') : '<div class="hand-empty">Рука пуста</div>'}</div></section>`;
 }
 
@@ -188,12 +213,12 @@ function combatView(game) {
 function deckRows(game) { return Object.entries({ добыча:game.decks.loot, сокровища:game.decks.treasure, монстры:game.decks.monster, комнаты:game.decks.room }).map(([label, count]) => `<div class="deck-row"><span>${label}</span><strong>${count}</strong></div>`).join(''); }
 
 async function performAction(type, payload = {}) {
-  try { await api(`/api/rooms/${room.id}/action`, { method:'POST', body:JSON.stringify({ playerId:saved.playerId, type, payload }) }); }
+  try { await api(`/api/rooms/${room.id}/action`, { method:'POST', body:JSON.stringify({ playerId:saved.playerId, revision:room.revision, type, payload }) }); }
   catch (error) { showToast(error.message); }
 }
 
 document.addEventListener('click', (event) => {
-  const home = event.target.closest('[data-home]'); if (home) { event.preventDefault(); if (roomStream) roomStream.close(); room = null; saved.roomId = ''; saved.playerId = ''; localStorage.removeItem('basement-room-id'); localStorage.removeItem('basement-player-id'); loadLanding(); return; }
+  const home = event.target.closest('[data-home]'); if (home) { event.preventDefault(); if (room?.game && !room.game.winner) { roomStream?.close(); app.innerHTML = '<div class="waiting">Партия приостановлена<br><button class="btn btn-primary" id="resume">Вернуться за стол</button></div>'; document.querySelector('#resume').onclick = restoreRoom; return; } if (room && !room.game) performAction('leaveLobby'); if (roomStream) roomStream.close(); room = null; saved.roomId = ''; saved.playerId = ''; localStorage.removeItem('basement-room-id'); localStorage.removeItem('basement-player-id'); loadLanding(); return; }
   const join = event.target.closest('.js-join'); if (join) { joinRoom(join.dataset.roomId); return; }
   const action = event.target.closest('.js-action'); if (action) { const actionName = action.dataset.action; const index = action.dataset.index; const map = { start:'start', buy:'buy', playLoot:'playLoot', attack:'attack' }; const monsterId = document.querySelector('#target-monster')?.value || ''; const target = monsterId ? { monsterId } : null; if (actionName === 'buy') return performAction('buy', { index:Number(index) }); if (actionName === 'playLoot') return performAction('playLoot', { index:Number(index), target }); if (actionName === 'activateItem') return performAction('activateItem', { cardId: action.dataset.cardId, target }); if (actionName === 'attack') return performAction('attack', { target:Number(index) }); if (actionName === 'attackDeck') return performAction('attack', { target:'deck' }); if (actionName === 'buyDeck') return performAction('buyDeck'); return performAction(map[actionName] || actionName); }
   const card = event.target.closest('.card'); if (card) { try { const data = JSON.parse(decodeURIComponent(card.dataset.card)); modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><div class="modal"><button class="modal-close" data-close-modal>×</button><img src="${data.asset}" alt="${escapeHtml(data.name)}" /><div class="modal-caption"><h3>${escapeHtml(data.name)}</h3><p>${escapeHtml(data.set)} · ${escapeHtml(data.category)}</p>${data.effectHint ? `<div class="effect-note"><span>автоматизация</span>${escapeHtml(data.effectHint)}</div>` : ''}${data.effectText ? `<details class="card-text"><summary>распознанный текст эффекта</summary><p>${escapeHtml(data.effectText)}</p></details>` : ''}</div></div></div>`; } catch {} }

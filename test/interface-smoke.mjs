@@ -10,8 +10,8 @@ const css = await read('public/styles.css');
 const app = await read('public/app.js');
 
 assert.match(html, /name="viewport"/);
-assert.match(html, /styles\.css\?v=20261210-5/);
-assert.match(html, /app\.js\?v=20261210-5/);
+assert.match(html, /styles\.css\?v=20261213-1/);
+assert.match(html, /app\.js\?v=20261213-1/);
 assert.match(app, /class="landing-grid"/);
 assert.match(app, /<section class="landing-copy">[\s\S]*?<\/section>\s*<form class="create-card"/);
 assert.match(app, /id="create-form"/);
@@ -44,7 +44,9 @@ await withTestServer(async (baseUrl) => {
   assert.deepEqual(created.room.expansions, ['Base Game V2']);
   assert.match(created.room.name, /Интерфейс/);
 
-  const restored = await fetch(`${baseUrl}/api/rooms/${created.room.id}?playerId=${encodeURIComponent(created.playerId)}`);
+  const endpoint = `${baseUrl}/api/rooms/${created.room.id}?playerId=${encodeURIComponent(created.playerId)}`;
+  assert.equal((await fetch(endpoint)).status,403);
+  const restored = await fetch(endpoint,{headers:{Cookie:roomResponse.headers.get('set-cookie').split(';')[0]}});
   assert.equal(restored.status, 200);
   assert.equal((await restored.json()).room.id, created.room.id);
   const stream = await fetch(`${baseUrl}/api/rooms/stream`, { signal: AbortSignal.timeout(1500) });
