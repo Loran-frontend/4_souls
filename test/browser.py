@@ -68,12 +68,34 @@ with sync_playwright() as pw:
         solo.locator('[data-action=choose]:enabled').first.click()
     solo.click('[data-action=passPriority]:enabled')
     solo.click('[data-action=endTurn]:enabled')
-    for label in ('объявляет конец хода','последняя возможность ответить','Добыча'):
+    for label in ('объявляет конец хода','последняя возможность ответить'):
         solo.wait_for_function("label=>document.querySelector('.pending')?.textContent.includes(label)",arg=label)
+        previous=solo.locator('.pending').element_handle()
         solo.click('[data-action=passPriority]:enabled')
+        previous.wait_for_element_state('hidden')
+    # Eden can start with an item that inspects a deck at end of turn.
+    solo.wait_for_selector('.choose, .pending')
+    for _ in range(6):
+        solo.wait_for_selector('.choose, .pending')
+        if solo.locator('.pending').count():
+            break
+        old=solo.locator('.choose').element_handle()
+        solo.locator('[data-action=choose]:enabled').first.click()
+        old.wait_for_element_state('hidden')
+    solo.wait_for_function("document.querySelector('.pending')?.textContent.includes('Добыча')")
+    solo.click('[data-action=passPriority]:enabled')
+    solo.wait_for_selector('[data-action=attack]:enabled')
+    solo.select_option('#target-monster',index=1)
+    solo.wait_for_selector('.monster-section .aimed')
+    solo.keyboard.press('Escape')
+    solo.wait_for_selector('.monster-section .aimed',state='detached')
     solo.locator('[data-action=attack]:enabled').first.click()
     solo.click('[data-action=passPriority]:enabled')
     solo.wait_for_selector('.pending',state='visible')
     solo.wait_for_function("document.querySelector('.pending')?.textContent.includes('Бросок атаки')")
+    solo.wait_for_selector('.in-combat')
+    solo.wait_for_selector('.roll-face')
+    assert solo.inner_text('.roll-face').split()[-1]==solo.inner_text('.dice')
+    assert solo.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert not errors,errors
     browser.close()

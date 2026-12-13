@@ -421,7 +421,21 @@ function discardItem(game,item) {
 }
 function answerChoice(room,player,index) {
   const g=room.game, c=g.choice;
-  if (!c || player.id!==c.playerId || !Number.isInteger(index) || (c.kind==='room' ? index!==0 && index!==1 : !c.cards[index])) throw new Error('Недоступный выбор');
+  if (!c || player.id!==c.playerId || !Number.isInteger(index)) throw new Error('Недоступный выбор');
+  if(c.kind==='exchange') {
+    // Defer both discard and draw until confirmation, so new cards cannot be exchanged again.
+    if(index!==-1) {
+      if(!c.cards[index]) throw new Error('Недоступный выбор');
+      c.order.push(c.cards.splice(index,1)[0]);
+      if(c.cards.length) return;
+    }
+    player.hand=c.cards;
+    g.lootDiscard.push(...c.order);
+    drawLoot(room,player,c.order.length);
+    g.choice=null;
+    return advanceEnd(room);
+  }
+  if(c.kind==='room' ? index!==0 && index!==1 : !c.cards[index]) throw new Error('Недоступный выбор');
   if(c.kind==='room') {
     g.choice=null;
     if(index===1) {
@@ -444,6 +458,7 @@ function answerChoice(room,player,index) {
   }
   g.choice=null;
   g.priorityPlayerIndex=g.activePlayerIndex;
+  if(c.kind==='endOrder') resolveEndItem(room,player,card);
   if(c.kind==='eden') {
     player.startingItem={...card,itemKind:itemKind(card),charged:true,eternal:true};
     player.treasures.push(player.startingItem);
@@ -1225,7 +1240,7 @@ function beginTurn(room) {
   game.phase = 'starting';
   game.endTurnRequested = false;
   game.endDiscards = 0;
-  game.endEffectsDone = false;
+  game.endItems = null;
   game.combat = null;
   room.players.forEach((other) => {
     other.tickUsed=false;other.rolled=false;
@@ -1261,7 +1276,12 @@ function advanceEnd(room) {
     putOnStack(room,{kind:'endPhase',playerId:player.id,sourceName:player.name});
     return;
   }
-  if(!g.endEffectsDone) resolveEndEffects(room,player);
+  if(!g.endItems) resolveEndEffects(room,player);
+  while(g.endItems.length) {
+    if(g.endItems.length>1) return openChoice(room,player,'endOrder',g.endItems);
+    resolveEndItem(room,player,g.endItems.pop());
+    if(g.choice) return;
+  }
   if(g.endDiscards && player.hand.length) return openChoice(room,player,'endDiscard',[...player.hand]);
   if(player.hand.length>10) return openChoice(room,player,'discard',[...player.hand]);
   if(g.activeRoom && g.monsterKilledThisTurn && (g.roomDeck.length || g.roomDiscard.length)) {
@@ -1273,18 +1293,31 @@ function advanceEnd(room) {
 
 function resolveEndEffects(room,player) {
   const game=room.game;
-  game.endEffectsDone=true;
+  game.endItems=player.treasures.filter(item=>endItemKeys.has(slug(item)));
   const zone=slug(game.activeRoom);
   if(zone==='bum_bo_is_loose') player.coins=Math.max(0,player.coins-1);
   if(zone==='butter_fingers') game.endDiscards++;
   if(zone==='greed_looms' && !player.purchaseMade && !has(player,'rib_of_greed')) game.lootDiscard.push(...player.hand.splice(0));
   if(zone==='spider_webs') player.characterCharged=false;
-  if(has(player,'edens_blessing') && player.coins===0) grantCoins(player,6);
-  if(has(player,'starter_deck') && player.hand.length<=5) drawLoot(room,player,1);
-  if(has(player,'the_polaroid') && !player.hand.length) drawLoot(room,player,2);
   if(player.curses.some(c=>slug(c)==='curse_of_amnesia')) game.endDiscards+=2;
   if(player.curses.some(c=>slug(c)==='curse_of_greed')) player.coins=Math.max(0,player.coins-4);
   if(has(player,'rib_of_greed')) game.endDiscards=0;
+}
+
+const inspectionDecks=new Map([
+  ['the_map','monsterDeck'], ['the_blue_map','treasureDeck'], ['the_compass','lootDeck']
+]);
+const endItemKeys=new Set([...inspectionDecks.keys(),'goat_head','starter_deck','the_polaroid','edens_blessing']);
+
+function resolveEndItem(room,player,item) {
+  const g=room.game;
+  const key=slug(item);
+  const deck=inspectionDecks.get(key);
+  if(deck) return openChoice(room,player,'order',g[deck].slice(0,4),deck);
+  if(key==='goat_head') return openChoice(room,player,'exchange',[...player.hand]);
+  if(key==='starter_deck' && player.hand.length>=8) drawLoot(room,player,2);
+  if(key==='the_polaroid' && !player.hand.length) drawLoot(room,player,2);
+  if(key==='edens_blessing' && !player.coins) grantCoins(player,6);
 }
 
 function passTurn(room) {
@@ -1622,7 +1655,11 @@ function serializeRoom(room, viewerId) {
     })),
     game: game ? {
       choice:game.choice ? {playerId:game.choice.playerId,kind:game.choice.kind,
-        cards:game.choice.playerId===viewerId ? game.choice.cards.map(publicCard):undefined} : null,
+        ...(game.choice.playerId===viewerId ? {
+          cards:game.choice.cards.map(publicCard),
+          selected:game.choice.order.map(publicCard),
+          deck:game.choice.kind==='order' ? game.choice.deck : undefined
+        } : {})} : null,
       shopPrice:priceOf(game,activePlayer(room),'shop'), deckPrice:priceOf(game,activePlayer(room),'deck'),
       silence:game.silence, freeShop:!!game.freeShop, goldKey:!!activePlayer(room).goldKey, phase: game.phase, turn: game.turn, activePlayerIndex: game.activePlayerIndex,
       shop: game.shop.map(publicCard), activeMonsters: game.activeMonsters.map(publicMonster),
@@ -1895,6 +1932,7 @@ function botMove(room, player) {
   const game = room.game;
   if (game.choice) {
     const c=game.choice;
+    if(c.kind==='exchange') return {type:'choose',payload:{index:c.cards.findIndex(card=>lootRule(card).kind==='manual')}};
     const lessUseful=c.cards.findIndex(card=>card.category==='loot' && lootRule(card).kind==='manual');
     return {type:'choose',payload:{index:['discard','penalty'].includes(c.kind) && lessUseful>=0?lessUseful:0}};
   }

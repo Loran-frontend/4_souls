@@ -180,3 +180,49 @@ em {font-style:normal;color:var(--hot)}
   @keyframes roll {from {transform:rotate(-100deg) scale(.8)}}
   @keyframes pulse {to {box-shadow:0 0 13px #fa965655}}
 }
+.choose {border-color:#855437;background:linear-gradient(120deg,#302322,var(--panel) 65%)}
+.choose .hand {margin-top:10px}
+.pick-summary {margin:8px 0;overflow-wrap:anywhere}
+.pick-summary ol {display:flex;flex-wrap:wrap;gap:6px;list-style-position:inside;margin:8px 0;padding:0}
+.pick-summary li {padding:4px 10px;border-radius:8px;background:#12151d;font-size:.84rem}
+.pick-summary li::marker {color:var(--mint);font-weight:700}
+
+/* Table cues share the same colors on the board and in the target picker. */
+.turn-banner.your-move {border-color:#5caa91;background:linear-gradient(112deg,#183833,#20252f)}
+.your-move .phase,.your-move .turn-stat {color:var(--mint)}
+.your-move .phase::before {content:'● ';color:var(--mint)}
+.card:has(.card-action:enabled) {--cue:var(--mint)}
+.card:has([data-action=attack]:enabled) {--cue:#ff8c76}
+.card:has([data-action=buy]:enabled) {--cue:#ffce72}
+.card:has(.card-action:enabled) img {box-shadow:0 0 0 2px var(--cue),0 0 13px color-mix(in srgb,var(--cue) 25%,transparent)}
+.card .card-action:enabled {background:var(--cue);color:#14141e;font-weight:800}
+.card .card-action:hover:enabled {filter:brightness(1.13)}
+.card .card-action:disabled {background:#282b39;color:var(--muted);opacity:1}
+.slots,.hand,.inventory-grid {padding:5px 4px 8px}
+.monster-section .card.in-combat img {box-shadow:0 0 0 3px #ff725e}
+.card.aimed img,.player-row.aimed {outline:3px solid #aeb8ff;outline-offset:1px}
+.card:is(.aimed,.in-combat)::before,.player-row.aimed::after {position:absolute;top:3px;left:50%;transform:translateX(-50%);background:#ffd7ca;color:#451f1c;font-size:.73rem;font-weight:900;padding:3px 8px;border-radius:6px;content:'⚔ В бою';white-space:nowrap;z-index:1}
+.player-row {position:relative}
+.card.aimed::before,.player-row.aimed::after {content:'◎ Цель';background:#c9ceff;color:#232351}
+.roll-face {display:inline-block;vertical-align:middle;background:#fff2db;color:#241e28;border-radius:8px;font-size:1.2rem;padding:3px 8px;margin-right:8px}
+.aim h2 {margin-right:38px;overflow-wrap:anywhere}
+.targets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px;margin:12px 0}
+.targets button {display:grid;grid-template-columns:40px 1fr;align-items:center;text-align:left;gap:2px 8px;padding:8px;overflow-wrap:anywhere}
+.targets img {grid-row:span 2;width:40px;border-radius:5px}
+.targets b {color:#ffabab}
+.targets button:hover,.targets button:focus-visible {border-color:var(--mint);background:#213b36}
+.changes {position:fixed;bottom:7dvh;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;z-index:12;display:grid;gap:5px;pointer-events:none}
+.changes div {font-size:1rem;font-weight:800;padding:8px 16px;border:1px solid currentColor;border-radius:12px;background:#141721f5;box-shadow:0 8px 24px #08080da8;color:var(--mint);text-align:center;overflow-wrap:anywhere}
+.changes .hurt {color:#ff998b}
+.changes .soul {color:#ffda81}
+@media(prefers-reduced-motion:no-preference) {
+  .changes {animation:float-result 1.75s both}
+  .card:has(.card-action:enabled) img {transition:transform .16s,filter .16s}
+  .card:has(.card-action:enabled):is(:hover,:focus-within) img {transform:translateY(-3px)}
+  .dice {animation:none}
+}
+@keyframes float-result {
+  0% {transform:translate(-50%,12px);opacity:0}
+  13%,76% {transform:translate(-50%,0);opacity:1}
+  100% {transform:translate(-50%,-20px);opacity:0}
+}

@@ -32,7 +32,8 @@ function escapeHtml(value = '') {
 
 function cardView(card, action = '', buttonLabel = '', extraClass = '') {
   if (!card) return '<div class="card-empty">Карта не появилась</div>';
-  const button = action ? `<button class="card-action js-action" data-action="${action}" data-index="${card.__index ?? ''}" data-card-id="${escapeHtml(card.id)}">${buttonLabel}</button>` : '';
+  const reason=['playLoot','activateItem'].includes(action) ? blockedReason(card,room.game) : '';
+  const button = reason ? `<button class="card-action" disabled>${reason}</button>` : action ? `<button class="card-action js-action" data-action="${action}" data-index="${card.__index ?? ''}" data-card-id="${escapeHtml(card.id)}">${buttonLabel}</button>` : '';
   const typeLabel = card.itemKind === 'active' ? '<span class="card-kind active-kind">активный</span>' : card.itemKind === 'passive' ? '<span class="card-kind passive-kind">пассивный</span>' : '';
   return `<article class="card ${extraClass}" tabindex="0" role="group" aria-label="${escapeHtml(card.name)}" data-card-id="${escapeHtml(card.id)}" data-card='${encodeURIComponent(JSON.stringify(card)).replaceAll("'", "%27")}'>
     <img src="${card.asset}" alt="${escapeHtml(card.name)}" loading="lazy" />
@@ -169,6 +170,132 @@ document.addEventListener('change', event => {
   if (event.target.id === 'host-select' && event.target.value) performAction('transferHost', {id:event.target.value});
 });
 
+// Describe the next legal move without changing the state received from the server.
+function blockedReason(card,game) {
+  const hasRoll=game.stack.some(e=>e.kind==='attackRoll');
+  if(['godhead','mini_mush','spoon_bender','lucky_foot','the_d6','book_of_belial'].includes(card.key)
+    || ['setRoll','reroll'].includes(card.kind)) return hasRoll?'':'Нужен бросок';
+  if(card.kind==='cancel' && !game.stack.some(e=>['loot','item'].includes(e.kind))) return 'Нужен эффект';
+  if(card.key==='no' && !game.stack.some(e=>e.kind==='item')) return 'Нужен предмет';
+  if(card.kind==='escape' && !game.combat) return 'Только в бою';
+  if(card.kind==='judgement' && !room.players.some(p=>p.souls)) return 'Нет душ';
+  if(['joker','spades','jawbone'].includes(card.kind||card.key) && !room.players.some(p=>!isMe(p)&&!p.dead)) return 'Нет соперника';
+  if(card.kind==='trade' && !room.players.find(isMe)?.treasures.some(t=>!t.eternal)) return 'Нужен предмет';
+  return '';
+}
+
+function targetDialog(card,send,selected) {
+  const key=card.kind || card.key;
+  const both=['bomb','priestess','damage','yum_heart','blood_lust','moms_bra'].includes(key)||card.key==='v_the_hierophant';
+  const monsters=both || ['mr_boom','kill'].includes(key);
+  const players=both || ['death','razor_blade','jawbone','holy_mantle','holy','joker','spades','judgement','strength','empress','chariot','health','justice','shield'].includes(key);
+  if(!monsters && !players) return false;
+  const revision=room.revision;
+  const choices=[];
+  if(monsters) for(const m of room.game.activeMonsters) choices.push({name:m.name,asset:m.asset,hp:m.hp,target:{monsterId:m.id}});
+  if(players) for(const p of room.players) {
+    if(p.dead || (isMe(p) && ['jawbone','joker','spades'].includes(key))) continue;
+    if(key==='judgement' && room.players.some(other=>other.souls>p.souls)) continue;
+    choices.push({name:p.name+(isMe(p)?' · вы':''),asset:p.character.asset,hp:p.hp,target:{playerId:p.id}});
+  }
+  if(!choices.length) { showToast('Нет подходящей цели'); return true; }
+  const preset=choices.find(t=>selected && (t.target.monsterId===selected || 'player:'+t.target.playerId===selected));
+  if(preset) {send(preset.target);return true;}
+  modalRoot.innerHTML=`<div class="modal-backdrop" data-close-modal><section class="modal aim" role="dialog" aria-modal="true" aria-label="Выберите цель">
+    <button class="modal-close" aria-label="Отменить" data-close-modal>×</button>
+    <div class="eyebrow">Выберите цель</div><h2>${escapeHtml(card.name)}</h2>
+    <p class="effect-note">${escapeHtml(card.effectHint||'Нажмите на цель, чтобы применить эффект.')}</p>
+    <div class="targets">${choices.map((t,i)=>`<button data-aim="${i}"><img src="${t.asset}" alt=""><span>${escapeHtml(t.name)}</span><b>♥ ${t.hp}</b></button>`).join('')}</div>
+    <button class="wide" data-close-modal>Отмена</button></section></div>`;
+  modalRoot.querySelector('.modal-close').focus();
+  for(const button of modalRoot.querySelectorAll('[data-aim]')) button.onclick=()=>{
+    modalRoot.replaceChildren();
+    if(room?.revision!==revision) return showToast('Стол изменился. Выберите цель заново.');
+    send(choices[Number(button.dataset.aim)].target);
+  };
+  return true;
+}
+
+let lastTable;
+function updateHighlights() {
+  const selected=app.querySelector('#target-monster')?.value;
+  for(const node of app.querySelectorAll('.monster-section .card,.player-row')) {
+    const id=node.dataset.cardId || 'player:'+node.dataset.player;
+    node.classList.toggle('aimed',id===selected);
+    node.classList.toggle('in-combat',id===room.game.combat?.targetId);
+  }
+}
+document.addEventListener('change',e=>{ if(e.target.id==='target-monster') updateHighlights(); });
+
+function tableFeedback() {
+  const old=lastTable;
+  lastTable=room;
+  if(!room.game) return;
+  updateHighlights();
+  const game=room.game;
+  const prev=old?.id===room.id ? old.game : null;
+  if(old?.revision!==room.revision && modalRoot.querySelector('.aim')) modalRoot.replaceChildren();
+  const top=game.stack.at(-1);
+  const roll=top?.kind==='attackRoll' ? top : null;
+  if(roll) {
+    const target=game.activeMonsters.find(m=>m.id===game.combat?.targetId);
+    const notice=app.querySelector('.pending span');
+    if(notice && target) {
+      notice.textContent='Бросок атаки · '+target.name+' · уклонение '+target.evasion+'+';
+      const face=document.createElement('b');
+      face.className='roll-face';
+      face.textContent=String.fromCodePoint(0x267F+roll.roll)+' '+roll.roll;
+      face.setAttribute('aria-label','Бросок атаки '+roll.roll);
+      notice.prepend(face);
+    }
+  }
+  if(!prev || old.revision===room.revision) return;
+  const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cards=Array.from(app.querySelectorAll('.card'));
+  const find=(id,selector)=>cards.find(c=>c.dataset.cardId===id && c.closest(selector));
+  const animate=(node,frames,duration=390)=>{
+    if(motion && node) node.animate(frames,{duration,easing:'ease-out'});
+  };
+  if(roll && (prev.stack.at(-1)?.id!==roll.id || prev.stack.at(-1)?.roll!==roll.roll))
+    animate(app.querySelector('.roll-face'),[{transform:'rotate(-35deg) scale(.5)'},{transform:'rotate(8deg) scale(1.14)'},{transform:'none'}]);
+  if(game.turn!==prev.turn) animate(app.querySelector('.turn-banner'),[{transform:'translateX(-10px)',filter:'brightness(1.8)'},{transform:'none',filter:'none'}]);
+  const me=room.players.find(isMe), before=old.players.find(isMe);
+  if(!me || !before) return;
+  for(const card of me.hand) if(!before.hand.some(c=>c.id===card.id))
+    animate(find(card.id,'.hand')?.querySelector('img'),[{opacity:0,transform:'translateY(45%) rotate(9deg)'},{opacity:1,transform:'none'}]);
+  const messages=[];
+  for(const p of room.players) {
+    const prior=old.players.find(x=>x.id===p.id);
+    if(!prior) continue;
+    const deltas=[];
+    for(const [key,icon] of [['hp','♥'],['coins','¢'],['souls','души'],['attack','⚔']]) {
+      const diff=p[key]-prior[key];
+      if(diff) deltas.push((diff>0?'+':'')+diff+' '+icon);
+    }
+    if(deltas.length) messages.push([p.name+'  '+deltas.join('  ·  '),p.hp<prior.hp?'hurt':p.souls>prior.souls?'soul':'gain']);
+  }
+  for(const m of prev.activeMonsters) {
+    const now=game.activeMonsters.find(x=>x.id===m.id);
+    if(!now || now.hp>=m.hp) continue;
+    messages.push([m.name+'  −'+(m.hp-now.hp)+' ♥','hurt']);
+    animate(find(m.id,'.monster-section')?.querySelector('img'),[{transform:'translateX(-5px)',filter:'sepia(1) saturate(6)'},{transform:'translateX(5px)'},{transform:'none',filter:'none'}]);
+  }
+  if(messages.length) {
+    const fx=document.createElement('div');
+    fx.className='changes';
+    fx.setAttribute('role','status');
+    for(const [message,tone] of messages) {
+      const chip=document.createElement('div');
+      chip.className=tone;
+      chip.textContent=message;
+      fx.append(chip);
+    }
+    document.querySelector('.changes')?.remove();
+    document.body.append(fx);
+    setTimeout(()=>fx.remove(),1750);
+  }
+}
+
 let autoPass = false;
 let passTimer;
 function renderRoom() {
@@ -179,7 +306,7 @@ function renderRoom() {
     const node = document.querySelector(selector);
     return [selector,node?.scrollTop || 0,node?.scrollLeft || 0];
   });
-  const selected = document.querySelector('#target-monster')?.value;
+  const selected = lastTable?.game?.turn===room.game?.turn ? document.querySelector('#target-monster')?.value : '';
   app.innerHTML = `<div class="room-app">${topbar(topRight)}<main class="room-layout"><div class="room-heading"><div><div class="eyebrow">${room.game ? (room.game.winner ? 'Итоги' : 'Партия') : 'Лобби'}</div><h1>${escapeHtml(room.name)}</h1></div>${tableControls()}</div>${room.game ? gameView() : lobbyView()}</main></div>`;
   for (const [selector,y,x] of positions) document.querySelector(selector)?.scrollTo(x,y);
   const target = document.querySelector('#target-monster');
@@ -199,6 +326,7 @@ function renderRoom() {
   if (autoPass && pass && room.players.every(p => p.connected)) {
     passTimer = setTimeout(() => performAction('passPriority'), 420);
   }
+  tableFeedback();
   if (room.game?.winner || room.players.some(p => !p.connected)) app.querySelectorAll('.js-action').forEach(button => button.disabled = true);
 }
 
@@ -208,12 +336,12 @@ function lobbyView() {
 
 function gameView() {
   const game = room.game; const me = room.players.find((player) => isMe(player)); const active = currentPlayer(); const canAct = isMyTurn() && !game.winner; const stackEmpty = game.stack.length === 0; const hasPriority = game.priorityPlayerId === saved.playerId;
-  return `<section class="game-grid"><aside class="left-rail"><div class="panel players-panel"><div class="panel-label"><span>Игроки</span><span>души</span></div>${room.players.map((player, index) => playerRow(player, index === game.activePlayerIndex)).join('')}</div>${playerBoard(me)}</aside><div class="center-column">${game.winner ? `<div class="finished-banner"><div class="eyebrow">забег завершен</div><strong>${escapeHtml(game.winner.name)} первым собрал четыре души.</strong></div>` : `<div class="turn-banner"><div><div class="phase">${phaseLabel(game.phase)}</div><strong>${escapeHtml(active?.name || '—')} ходит ${isMe(active) ? '— это вы' : ''}</strong></div><div class="turn-stat">Ход <strong>${game.turn}</strong><br />${game.stack.length ? `Стек · ${game.stack.length} · приоритет: ${escapeHtml(room.players.find((player) => player.id === game.priorityPlayerId)?.name || '—')}` : (canAct ? 'ваше решение' : 'наблюдайте')}</div></div>`}${actionBar(canAct, stackEmpty, hasPriority)}${tableView(canAct && stackEmpty && hasPriority && !me.dead)}${handView(me, hasPriority && !game.winner)}</div><aside class="right-sidebar"><div class="panel side-panel">${stackView(game)}</div><div class="panel side-panel">${combatView(game)}</div><div class="panel side-panel"><div class="panel-label"><span>Колоды</span><span>остаток</span></div>${deckRows(game)}</div><div class="panel side-panel"><div class="panel-label"><span>История ходов</span><span></span></div><div class="log">${game.log.map((line) => `<div class="log-line ${line.tone || ''}">${escapeHtml(line.text)}</div>`).join('')}</div></div></aside></section>`;
+  return `<section class="game-grid"><aside class="left-rail"><div class="panel players-panel"><div class="panel-label"><span>Игроки</span><span>души</span></div>${room.players.map((player, index) => playerRow(player, index === game.activePlayerIndex)).join('')}</div>${playerBoard(me)}</aside><div class="center-column">${game.winner ? `<div class="finished-banner"><div class="eyebrow">забег завершен</div><strong>${escapeHtml(game.winner.name)} первым собрал четыре души.</strong></div>` : `<div class="turn-banner ${hasPriority ? 'your-move':''}"><div><div class="phase">${phaseLabel(game.phase)}</div><strong>${escapeHtml(active?.name || '—')} ходит ${isMe(active) ? '— это вы' : ''}</strong></div><div class="turn-stat">Ход <strong>${game.turn}</strong><br />${game.choice ? (hasPriority?'Ваш выбор':'Ожидаем выбор') : game.stack.length ? `Стек · ${game.stack.length} · приоритет: ${escapeHtml(room.players.find((player) => player.id === game.priorityPlayerId)?.name || '—')}` : (canAct ? 'ваше решение' : 'наблюдайте')}</div></div>`}${actionBar(canAct, stackEmpty, hasPriority)}${tableView(canAct && stackEmpty && hasPriority && !me.dead)}${handView(me, hasPriority && !game.winner)}</div><aside class="right-sidebar"><div class="panel side-panel">${stackView(game)}</div><div class="panel side-panel">${combatView(game)}</div><div class="panel side-panel"><div class="panel-label"><span>Колоды</span><span>остаток</span></div>${deckRows(game)}</div><div class="panel side-panel"><div class="panel-label"><span>История ходов</span><span></span></div><div class="log">${game.log.map((line) => `<div class="log-line ${line.tone || ''}">${escapeHtml(line.text)}</div>`).join('')}</div></div></aside></section>`;
 }
 
 function playerRow(player, active) {
   const characterThumb = player.character ? `<img class="player-character-thumb" src="${player.character.asset}" alt="${escapeHtml(player.character.name)}" />` : `<span class="avatar" style="background:${player.color}">${initials(player.name)}</span>`;
-  return `<div class="player-row ${active ? 'active' : ''}"><div class="player-line">${characterThumb}<div><strong>${escapeHtml(player.name)} ${isMe(player) ? '<span class="you">вы</span>' : ''}</strong><div class="muted" style="font-size:10px">${player.dead ? '💀 погиб' : (player.character ? escapeHtml(player.character.name) : 'персонаж')}</div></div></div><div class="player-resources"><span>♥ ${player.hp}/${player.maxHp}</span><span>⚔ ${player.attack}</span><span>¢ ${player.coins}</span><span>☘ ${player.handCount}</span></div><div class="soul-pips">${[0,1,2,3].map((i) => `<i class="pip ${i < player.souls ? 'filled' : ''}></i>`).join('')}</div></div>`;
+  return `<div data-player="${escapeHtml(player.id)}" class="player-row ${active ? 'active' : ''}"><div class="player-line">${characterThumb}<div><strong>${escapeHtml(player.name)} ${isMe(player) ? '<span class="you">вы</span>' : ''}</strong><div class="muted" style="font-size:10px">${player.dead ? '💀 погиб' : (player.character ? escapeHtml(player.character.name) : 'персонаж')}</div></div></div><div class="player-resources"><span>♥ ${player.hp}/${player.maxHp}</span><span>⚔ ${player.attack}</span><span>¢ ${player.coins}</span><span>☘ ${player.handCount}</span></div><div class="soul-pips">${[0,1,2,3].map((i) => `<i class="pip ${i < player.souls ? 'filled' : ''}></i>`).join('')}</div></div>`;
 }
 
 function playerBoard(player) {
@@ -245,18 +373,27 @@ function choicePanel(choice) {
     <p>Вы победили монстра. Сменить комнату перед следующим ходом?</p>
     <div class="seat-tools"><button class="btn btn-ghost js-action" data-action="choose" data-index="0">Оставить</button>
     <button class="btn btn-primary js-action" data-action="choose" data-index="1">Сменить комнату</button></div></section>`;
+  const selected=choice.selected || [];
+  const deckName={monsterDeck:'Монстры',lootDeck:'Добыча',treasureDeck:'Сокровища'}[choice.deck] || 'Колода';
   const prompts = {
+    endOrder:'Конец хода · какой предмет сработает первым?',
+    exchange:'Голова козла · выберите карты для обмена',
     endDiscard:'Конец хода · выберите карту для сброса',
     eden:'Эдем · выберите вечный стартовый предмет',
     golden:'Выберите предмет для золотого жетона',joker:'Возьмите карту из руки соперника',
     recover:'Верните монстра из сброса',copy:'Скопируйте способность предмета',
     berkano:'Уничтожьте выбранный предмет',rerollItem:'Замените предмет',
-    order:'Выберите следующую карту сверху', penalty:'Штраф смерти · сбросьте одну карту',
+    order:`${deckName} · выберите карту № ${selected.length+1} сверху`, penalty:'Штраф смерти · сбросьте одну карту',
     destroy:'Штраф смерти · уничтожьте предмет', sell:'Отдайте предмет', take:'Выберите новый предмет',
     discard:'Лимит руки · сбросьте карту', peek:'Только для вас'
   };
-  return `<section class="panel choose"><div class="panel-label">${prompts[choice.kind]}</div>
-    <div class="hand">${choice.cards.map((card,index)=>cardView({...card,__index:index},choice.kind==='peek'?'':'choose','Выбрать')).join('')}</div>
+  const exchanging=choice.kind==='exchange';
+  return `<section class="panel choose"><div class="panel-label" aria-live="polite">${prompts[choice.kind]}</div>
+    ${choice.kind==='order' || exchanging ? `<div class="pick-summary">
+      <small>${exchanging?'Сбросьте любое число карт и возьмите столько же. Выбор последней карты завершит обмен.':'Только для вас · последняя карта займёт оставшееся место.'}</small>
+      ${selected.length ? `<ol>${selected.map(card=>`<li>${escapeHtml(card.name)}</li>`).join('')}</ol>`:''}</div>`:''}
+    ${exchanging?`<button class="btn btn-primary js-action" data-action="choose" data-index="-1">${selected.length?'Обменять · '+selected.length:'Пропустить'}</button>`:''}
+    <div class="hand">${choice.cards.map((card,index)=>cardView({...card,__index:index},choice.kind==='peek'?'':'choose',exchanging?'В обмен':'Выбрать')).join('')}</div>
     ${choice.kind==='peek'?'<button class="btn-primary js-action" data-action="choose" data-index="0">Продолжить</button>':''}</section>`;
 }
 
@@ -272,6 +409,12 @@ function cardAction(button) {
   if (['the_d6','book_of_belial','i_the_magician','dice_shard'].includes(card.key) && !room.game.stack.some(e=>e.kind==='attackRoll')) return showToast('Дождитесь броска атаки в стеке');
   const options={mini_mush:[-1,-2],godhead:[1,6],lucky_foot:[1,2],i_the_magician:[1,2,3,4,5,6],book_of_belial:[-1,1],xiv_temperance:[1,2]}[card.key];
   const send=()=>performAction(type,type==='playLoot'?{index,target}:{cardId:card.id,target});
+  if(!options && targetDialog(card,chosen=>{
+    delete target.playerId;
+    delete target.monsterId;
+    Object.assign(target,chosen);
+    send();
+  },selected)) return;
   if(!options) return send();
   const revision=room.revision;
   modalRoot.innerHTML=`<div class="modal-backdrop" data-close-modal><div class="modal">
@@ -292,12 +435,12 @@ function actionBar(canAct, stackEmpty, hasPriority) {
   const targets = room.game.activeMonsters.map((monster, index) => `<option value="${escapeHtml(monster.id)}">${index + 1}. ${escapeHtml(monster.name)}</option>`).join('');
   if (room.game.winner) return '';
   const effect = room.game.stack.at(-1);
-  const notice = effect ? `<div class="pending"><span>${escapeHtml(effect.label)}</span>
+  const notice = effect ? `<div class="pending" aria-live="polite"><span>${escapeHtml(effect.label)}</span>
     <button class="btn btn-primary js-action" data-action="passPriority" ${hasPriority ? '' : 'disabled'}>Передать приоритет →</button>
     <label title="Остановится, когда стек опустеет"><input type="checkbox" id="auto-pass" ${autoPass ? 'checked' : ''}> Пропустить до конца стека</label></div>` : '';
   return `<div class="controls">${notice}<div class="action-bar">
     <label class="target-picker">Цель <select id="target-monster">
-      <option value="">По умолчанию</option><optgroup label="Монстры">${targets}</optgroup>
+      <option value="">Выбрать позже</option><optgroup label="Монстры">${targets}</optgroup>
       <optgroup label="Игроки">${room.players.filter(p=>!p.dead).map(p=>`<option value="player:${p.id}">${escapeHtml(p.name)}</option>`).join('')}</optgroup></select></label>
     <button class="btn btn-ghost js-action" data-action="activateCharacter" title="Получить дополнительный розыгрыш добычи" ${hasPriority && me.characterCharged && !me.dead ? '' : 'disabled'}>↻ Персонаж</button>
     ${stackEmpty ? `<button class="btn btn-primary js-action" data-action="endTurn" ${canAct && hasPriority ? '' : 'disabled'}>Завершить ход →</button>` : ''}
@@ -315,6 +458,9 @@ function stackView(game) {
 }
 
 function combatView(game) {
+  const pending=game.stack.findLast(e=>e.kind==='attackRoll');
+  if(game.combat && pending) return `<div class="panel-label">Бросок атаки <small>в стеке</small></div>
+    <div class="dice">${pending.roll}</div><div class="combat-note">${escapeHtml(game.combat.targetName)} · результат ещё можно изменить.</div>`;
   if (!game.combat && game.lastRoll) return `<div class="panel-label">Последний бросок</div><div class="dice">${game.lastRoll}</div>`;
   if (!game.combat) return '<div class="panel-label"><span>Последний бросок</span><span>—</span></div><div class="combat-note">Здесь появится результат атаки.<br />Держите кубик ближе.</div>';
   return `<div class="panel-label"><span>Последний бросок</span><span>${game.combat.hit === null ? 'бой' : (game.combat.hit ? 'попадание' : 'промах')}</span></div><div class="dice">${game.lastRoll || '?'}</div><div class="combat-note"><strong>${escapeHtml(game.combat.playerName)}</strong> атакует «${escapeHtml(game.combat.targetName)}».<br />${game.combat.hit === null ? 'Ожидание броска.' : (game.combat.hit ? 'Удар достиг цели.' : 'Урон идет игроку; бой продолжается.')}</div>`;
@@ -365,7 +511,7 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') modalRoot.replaceChildren();
+  if (event.key === 'Escape') { if(modalRoot.childElementCount) {modalRoot.replaceChildren();return;} const picker=app.querySelector('#target-monster'); if(picker){picker.value='';updateHighlights();} }
   if (event.target.matches('.card') && ['Enter',' '].includes(event.key)) {
     event.preventDefault();
     event.target.click();

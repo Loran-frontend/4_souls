@@ -132,7 +132,8 @@ const zone=name=>allCards.find(c=>c.ocrKey.endsWith(' - r-'+name+'.jpg'));
 }
 {
   const {act,players,g,resolve,room}=table();
-  const before=players.map(p=>p.maxHp);
+  for(const p of players) p.treasures=p.treasures.filter(t=>t.category==='startingItems');
+  const before=players.map(p=>p.maxHp-p.hpBonus);
   g.roomDeck=[zone('maggys_blessing'),zone('samsons_blessing')];
   g.activeRoom=zone('blessing_of_greed');
   for(const p of players) {
@@ -182,6 +183,7 @@ const zone=name=>allCards.find(c=>c.ocrKey.endsWith(' - r-'+name+'.jpg'));
   a.coins=12;
   a.treasures=[{...find('lazarus_rags'),eternal:true},find('dinner'),find('breakfast')];
   a.hand=[find('xiii_death'),find('bomb'),find('a_penny')];
+  g.treasureDeck.unshift(find('mr_boom'));
   const reward=g.treasureDeck[0];
   act('buy',{index:0});
   act('playLoot',{index:0,target:{playerId:a.id}});
@@ -241,5 +243,52 @@ const zone=name=>allCards.find(c=>c.ocrKey.endsWith(' - r-'+name+'.jpg'));
   resolve();
   assert.equal(g.combat,null);
   assert.equal(p.coins,4);
+}
+for(const n of [7,8,9]){
+  const {act,players,g,resolve}=table();
+  const a=players[0];
+  a.treasures=[find('starter_deck')];
+  a.hand=g.lootDeck.splice(0,n);
+  act('endTurn');resolve();resolve();
+  assert.equal(a.hand.length,n+(n>=8?2:0));
+  if(n===9) {
+    assert.equal(g.choice.kind,'discard');
+    act('choose',{index:1});
+    assert.equal(a.hand.length,10);
+  }
+  assert.equal(g.turn,2);
+}
+{
+  const {act,players,g,resolve,room}=table();
+  const [a,b]=players;
+  a.treasures=['the_map','the_compass','the_blue_map'].map(find);
+  act('endTurn');resolve();resolve();
+  for(const deck of ['treasureDeck','monsterDeck','lootDeck']){
+    if(g.choice.kind==='endOrder') act('choose',{index:deck==='treasureDeck'?2:0});
+    const cards=g[deck].slice(0,4);
+    assert.equal(g.choice.deck,deck);
+    act('choose',{index:3});
+    assert.equal(serializeRoom(room,a.id).game.choice.selected[0].id,cards[3].id);
+    assert.deepEqual(Object.keys(serializeRoom(room,b.id).game.choice).sort(),['kind','playerId']);
+    assert.throws(()=>act('choose',{index:0},b));
+    act('choose',{index:2});
+    act('choose',{index:1});
+    assert.deepEqual(g[deck].slice(0,4),cards.reverse());
+  }
+  assert.equal(g.turn,2);
+}
+{
+  const {act,players,g,resolve}=table();
+  const a=players[0];
+  a.treasures=[find('goat_head')];
+  const old=[...a.hand], next=g.lootDeck[0];
+  act('endTurn');resolve();resolve();
+  assert.throws(()=>act('choose',{index:-3}));
+  act('choose',{index:0});
+  assert.deepEqual(a.hand,old);
+  act('choose',{index:-1});
+  assert.deepEqual(a.hand,[...old.slice(1),next]);
+  assert.equal(g.lootDiscard.at(-1),old[0]);
+  assert.equal(g.turn,2);
 }
 console.log('Rules and private choices passed');
