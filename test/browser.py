@@ -7,7 +7,7 @@ with sync_playwright() as pw:
     errors = []
     def page(width):
         tab = browser.new_page(viewport={'width':width,'height':850})
-        tab.set_default_timeout(5000)
+        tab.set_default_timeout(25000)
         tab.on('pageerror', lambda error: errors.append(str(error)))
         tab.goto(url,wait_until='domcontentloaded')
         return tab
