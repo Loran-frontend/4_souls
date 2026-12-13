@@ -35,6 +35,11 @@ with sync_playwright() as pw:
     b.click('[data-action=start]')
     a.wait_for_selector('.game-grid')
     b.wait_for_selector('.game-grid')
+    for tab in (a,b):
+        if tab.locator('[data-action=choose]:enabled').count():
+            assert tab.locator('[data-action=choose]:enabled').count()==3
+            tab.locator('[data-action=choose]:enabled').nth(1).click()
+            break
     a.click('[data-action=passPriority]')
     b.click('[data-action=passPriority]')
     a.wait_for_selector('[data-action=endTurn]:enabled')

@@ -22,6 +22,8 @@ const created = await request('/api/rooms', { method: 'POST', body: JSON.stringi
 const joined = await request(`/api/rooms/${created.room.id}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Игрок 2' }) });
 const roomId = created.room.id;
 let state = (await action(roomId, created.playerId, 'start')).room;
+if (state.game.choice) state=(await action(roomId,state.game.priorityPlayerId,'choose',{index:0})).room;
+const initialLoot=state.players[0].extraLoot;
 const openingLoot = state.players.find((player) => player.id === created.playerId)?.hand?.[0];
 if (!openingLoot) throw new Error('opening hand was not dealt');
 state = (await action(roomId, created.playerId, 'activateCharacter')).room;
@@ -29,7 +31,7 @@ if (state.game.stack.length !== 2 || state.game.stack[1].kind !== 'character') t
 while (state.game.stack.length || state.game.choice) {
   state = (await action(roomId, state.game.priorityPlayerId, state.game.choice?'choose':'passPriority',{index:0})).room;
 }
-if (state.players[0].extraLoot !== 1) throw new Error('Character response lost');
+if (state.players[0].extraLoot !== initialLoot+1) throw new Error('Character response lost');
 const target = state.game.activeMonsters.findIndex(m=>m.attackable);
 state = (await action(roomId, created.playerId, 'attack', { target })).room;
 if (state.game.stack.length !== 1 || state.game.priorityPlayerId !== created.playerId) throw new Error('attack declaration was not placed on the stack');

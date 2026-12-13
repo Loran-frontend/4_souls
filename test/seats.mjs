@@ -18,7 +18,15 @@ await withTestServer(async base => {
   const state = (await responses.find(r => r.ok).json()).room;
   assert.equal(state.players.find(p => p.id === guest.playerId).hand,undefined);
   assert.equal((await fetch(base+'/api/rooms'+path+'/events?playerId='+guest.playerId,{headers:{Cookie:cookie}})).status,403);
+  let rev=state.revision;
+  if(state.game.choice) {
+    const id=state.game.priorityPlayerId;
+    const secret=id===playerId ? cookie : join.headers.get('set-cookie').split(';')[0];
+    const result=await post(path+'/action',{playerId:id,revision:rev,type:'choose',payload:{index:0}},secret);
+    assert.equal(result.status,200);
+    rev++;
+  }
   const activate = revision => post(path+'/action',{playerId,type:'activateCharacter',revision},cookie);
-  assert.equal((await activate(1)).status,200);
-  assert.equal((await activate(2)).status,400);
+  assert.equal((await activate(rev)).status,200);
+  assert.equal((await activate(rev+1)).status,400);
 });
