@@ -59,5 +59,17 @@ with sync_playwright() as pw:
     a.wait_for_function("document.querySelector('.modal img')?.naturalWidth > 0")
     a.keyboard.press('Escape')
     a.wait_for_selector('.modal',state='detached')
+    solo=page(390)
+    solo.fill('#player-name','Solo')
+    solo.click('#create-form button[type=submit]')
+    solo.click('[data-action=start]')
+    solo.wait_for_selector('.game-grid')
+    if solo.locator('[data-action=choose]:enabled').count():
+        solo.locator('[data-action=choose]:enabled').first.click()
+    solo.click('[data-action=passPriority]:enabled')
+    solo.locator('[data-action=attack]:enabled').first.click()
+    solo.click('[data-action=passPriority]:enabled')
+    solo.wait_for_selector('.pending',state='visible')
+    solo.wait_for_function("document.querySelector('.pending')?.textContent.includes('Бросок атаки')")
     assert not errors,errors
     browser.close()

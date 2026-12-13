@@ -206,6 +206,21 @@ function bindTarget(room, player, card, supplied) {
   if (Number.isInteger(supplied?.value)) target.value=supplied.value;
   const key=slug(card);
   const kind=card.category==='loot' ? lootRule(card).kind : key;
+  if (['godhead','mini_mush','spoon_bender','lucky_foot'].includes(kind)) {
+    const effect=dieEffect(game);
+    if(!effect) throw new Error('В стеке нет броска атаки');
+    target.effectId=effect.id;
+    if(kind==='godhead' && ![1,6].includes(target.value)) throw new Error('Выберите 1 или 6');
+    if(kind==='mini_mush' && ![-1,-2].includes(target.value)) throw new Error('Выберите −1 или −2');
+    if(kind==='lucky_foot' && ![1,2].includes(target.value)) throw new Error('Выберите +1 или +2');
+  }
+  if(kind==='no') {
+    const effect=game.stack.findLast(e=>e.kind==='item');
+    if(!effect) throw new Error('В стеке нет активации предмета');
+    target.effectId=effect.id;
+  }
+  if(kind==='razor_blade' && !target.playerId) throw new Error('Выберите игрока в поле «Цель»');
+  if(kind==='jawbone' && (!target.playerId || target.playerId===player.id)) throw new Error('Выберите другого игрока');
   if (['the_d6','reroll','book_of_belial','setRoll'].includes(kind)) {
     const effect=dieEffect(game);
     if (!effect) throw new Error('Дождитесь броска атаки в стеке');
@@ -871,6 +886,54 @@ function damageMonster(room, monster, amount, sourceName = 'эффект') {
 function resolveItemEffect(room, player, item, target = null) {
   const game = room.game;
   const key=slug(item);
+  if(key==='no') {
+    game.stack=game.stack.filter(e=>e.id!==target.effectId);
+    return;
+  }
+  if(key==='godhead') return changeRoll(room,target,'setRoll');
+  if(['mini_mush','spoon_bender','lucky_foot'].includes(key)) {
+    const value=key==='spoon_bender'?1:target.value;
+    return changeRoll(room,{...target,value},'book_of_belial');
+  }
+  if(key==='jawbone') {
+    const victim=selectedPlayer(room,player,target);
+    const amount=Math.min(victim.coins,3);
+    victim.coins-=amount;
+    player.coins+=amount;
+    return;
+  }
+  if(key==='mr_boom') {
+    const m=selectedMonster(game,target);
+    if(m) damageMonster(room,m,1,item.name);
+    return;
+  }
+  if(key==='razor_blade') return applyPlayerDamage(room,selectedPlayer(room,player,target),1);
+  if(key==='sack_of_pennies') return grantCoins(player,1);
+  if(key==='moms_bra') {
+    const chosen=key==='moms_bra' && target.monsterId ? selectedMonster(game,target) : selectedPlayer(room,player,target);
+    if(chosen) chosen.damageProtection=(chosen.damageProtection||0)+1;
+    return;
+  }
+  if(key==='book_of_sin' || key==='mystery_sack' || key==='the_d100') {
+    const roll=game.lastRoll=die();
+    if(key==='the_d100') {
+      if(roll===1) drawLoot(room,player,1);
+      if(roll===2) drawLoot(room,player,2);
+      if(roll===3 || roll===4) grantCoins(player,roll);
+      if(roll===5) addHealth(player,1);
+      if(roll===6) player.attack++;
+    } else if(key==='book_of_sin') {
+      if(roll<=2) grantCoins(player,1);
+      else if(roll<=4) drawLoot(room,player,1);
+      else addHealth(player,1);
+    } else {
+      if(roll<=2) drawLoot(room,player,1);
+      else if(roll<=4) grantCoins(player,4);
+
+    }
+    addLog(room,`«${item.name}» · бросок ${roll}`);
+    return;
+  }
   if (key==='the_d6' || key==='book_of_belial') return changeRoll(room,target,key);
   if (key==='sleight_of_hand') return openChoice(room,player,'order',game.lootDeck.slice(0,5),'lootDeck');
   if (key==='blood_lust' || key==='yum_heart') {
@@ -1394,6 +1457,7 @@ function resolveEffect(room) {
       Number(!player.rolled && has(player,'polydactyly'))+Number(!player.rolled && has(player,'champion_belt')));
     player.rolled=true;
     for(const p of room.players) {
+      if(effect.roll===1) for(const card of p.treasures) if(slug(card)==='sack_of_pennies') card.charged=true;
       if(effect.roll===5 && has(p,'eye_of_greed')) grantCoins(p,3);
       if(effect.roll===1 && has(p,'the_relic')) drawLoot(room,p,1);
     }
@@ -1476,13 +1540,6 @@ function resolveEffect(room) {
     addLog(room, `${player.name} покупает «${card.name}» за ${price}¢.`);
   }
 
-}
-
-function autoResolveSinglePlayer(room) {
-  const game = room.game;
-  if (room.players.length !== 1) return;
-  let guard = 0;
-  while (!game.choice && game.stack.length && !game.winner && guard < 100) { guard += 1; resolveStackTop(room); }
 }
 
 function serializeRoom(room, viewerId) {
@@ -1689,7 +1746,6 @@ function applyAction(room, player, body) {
       if (game?.winner) throw new Error('Партия завершена');
       if (body.type==='choose') {
         answerChoice(room,player,payload.index);
-        autoResolveSinglePlayer(room);
       } else if (game?.choice) throw new Error('Ожидаем решения игрока');
       else if (body.type === 'transferHost') {
         const next = room.players.find(p => p.id === payload.id && !p.bot && p.connected);
@@ -1710,7 +1766,6 @@ function applyAction(room, player, body) {
         if (room.game) throw new Error('Игра уже идет');
         setupGame(room);
         room.startedAtRevision=room.revision+1;
-        autoResolveSinglePlayer(room);
       } else if (body.type === 'passPriority') {
         if (!game || !game.stack.length || !hasPriority) throw new Error('Сейчас у вас нет приоритета');
         if (!game.passedPlayers.includes(player.id)) game.passedPlayers.push(player.id);
@@ -1726,7 +1781,6 @@ function applyAction(room, player, body) {
         if (!game || !hasPriority || !player.characterCharged || player.dead) throw new Error('Персонаж сейчас не может быть активирован');
         player.characterCharged = false;
         putOnStack(room, { kind: 'character', playerId: player.id, sourceName: player.name });
-        autoResolveSinglePlayer(room);
       } else if (body.type === 'activateItem') {
         if (!game || !hasPriority || player.dead) throw new Error('Предмет сейчас нельзя активировать');
         validateTarget(room, payload.target);
@@ -1737,7 +1791,6 @@ function applyAction(room, player, body) {
         item.charged = false;
         if(has(player,'shiny_rock')) grantCoins(player,1);
         putOnStack(room, { kind: 'item', playerId: player.id, sourceName: player.name, itemId: item.id, card: item, target: bound });
-        autoResolveSinglePlayer(room);
       } else if (body.type === 'playLoot') {
         const lootWindow = game && (game.phase === 'action' || (game.phase === 'starting' && game.stack.length > 0));
         if (!lootWindow || !hasPriority || player.dead) throw new Error('Сейчас нельзя разыграть добычу');
@@ -1749,7 +1802,6 @@ function applyAction(room, player, body) {
         const bound=bindTarget(room,player,card,payload.target);
         player.hand.splice(index, 1); player.lootPlayed += 1;
         putOnStack(room, { kind: 'loot', playerId: player.id, sourceName: player.name, card, target: bound });
-        autoResolveSinglePlayer(room);
       } else if (body.type === 'buy' || body.type === 'buyDeck') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || player.purchaseMade || player.dead) throw new Error('Покупка сейчас недоступна');
         const price=priceOf(game,player,body.type==='buy'?'shop':'deck');
@@ -1765,7 +1817,6 @@ function applyAction(room, player, body) {
           player.purchaseMade = true;
           putOnStack(room, { kind: 'purchase', playerId: player.id, sourceName: player.name, source: 'deck', cardName: 'верх колоды' });
         }
-        autoResolveSinglePlayer(room);
       } else if (body.type === 'attack') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || game.phase !== 'action' || (!(player.goldKey && payload.target==='deck') && (player.attacksMade || 0) >= 1 + (player.extraAttacks || 0)) || player.dead) throw new Error('Атака сейчас недоступна');
         if (payload.target !== 'deck' && (!Number.isInteger(payload.target) || payload.target < 0)) throw new Error('Неверная цель');
@@ -1776,7 +1827,6 @@ function applyAction(room, player, body) {
         player.attacksMade = (player.attacksMade || 0) + 1;
         player.attackMade = true;
         putOnStack(room, { kind: 'attackDeclaration', playerId: player.id, sourceName: player.name, target: index === -1 ? 'deck' : 'active', targetId: monster?.id, targetName: monster?.name || 'верхняя карта колоды монстров' });
-        autoResolveSinglePlayer(room);
       } else if (body.type === 'endTurn') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || game.phase !== 'action' || game.combat) throw new Error('Сейчас нельзя завершить ход: сначала разрешите стек и бой');
         addLog(room, `${player.name} завершает ход.`);

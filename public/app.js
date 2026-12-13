@@ -264,7 +264,7 @@ function cardAction(button) {
   const target=selected?.startsWith('player:')?{playerId:selected.slice(7)}:selected?{monsterId:selected}:{};
   const card=JSON.parse(decodeURIComponent(button.closest('.card').dataset.card));
   if (['the_d6','book_of_belial','i_the_magician','dice_shard'].includes(card.key) && !room.game.stack.some(e=>e.kind==='attackRoll')) return showToast('Дождитесь броска атаки в стеке');
-  const options={i_the_magician:[1,2,3,4,5,6],book_of_belial:[-1,1],xiv_temperance:[1,2]}[card.key];
+  const options={mini_mush:[-1,-2],godhead:[1,6],lucky_foot:[1,2],i_the_magician:[1,2,3,4,5,6],book_of_belial:[-1,1],xiv_temperance:[1,2]}[card.key];
   const send=()=>performAction(type,type==='playLoot'?{index,target}:{cardId:card.id,target});
   if(!options) return send();
   const revision=room.revision;

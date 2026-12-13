@@ -12,7 +12,7 @@ function table(count=2) {
   if(g.choice) act('choose',{index:0},players[g.priorityPlayerIndex]);
   const pass=()=>act('passPriority',{},players[g.priorityPlayerIndex]);
   const resolve=()=>{ for(let i=0;i<count;i++) pass(); };
-  if(count>1) resolve();
+  resolve();
   return {players,room,g,act,resolve};
 }
 for(const card of base.filter(c=>c.category==='loot')) assert.notEqual(lootRule(card).kind,'manual',card.name);
@@ -74,11 +74,12 @@ for(const card of base.filter(c=>c.category==='loot')) assert.notEqual(lootRule(
   assert.deepEqual(g.monsterDeck.slice(0,5),cards.reverse());
 }
 {
-  const {act,players,g}=table(1);
+  const {act,players,g,resolve}=table(1);
   const p=players[0];
   p.hand=[find('lost_soul')];
   p.souls=3;
   act('playLoot',{index:0});
+  resolve();
   assert.equal(g.winner,p);
   assert.throws(()=>act('endTurn'));
 }
@@ -140,5 +141,27 @@ const zone=name=>allCards.find(c=>c.ocrKey.endsWith(' - r-'+name+'.jpg'));
   act('claimRoom');
   assert.deepEqual(players.map(p=>p.maxHp),before);
   assert.ok(players.every(p=>p.attack>=2));
+}
+{
+  const {act,players,g,resolve}=table(1);
+  const p=players[0];
+  const item={...find('godhead'),itemKind:'active',charged:true};
+  p.treasures=[item];
+  g.activeMonsters=[{...find('fly'),hp:1,maxHp:1,evasion:2,attack:1,reward:1,souls:0}];
+  act('attack',{target:0});
+  resolve();
+  const roll=g.stack.at(-1);
+  assert.equal(roll.kind,'attackRoll');
+  roll.roll=1;
+  assert.throws(()=>act('activateItem',{cardId:item.id,target:{value:5}}));
+  assert.equal(item.charged,true);
+  act('activateItem',{cardId:item.id,target:{value:6}});
+  assert.equal(g.stack.length,2);
+  resolve();
+  assert.equal(roll.roll,6);
+  resolve();
+  resolve();
+  assert.equal(g.combat,null);
+  assert.equal(p.coins,4);
 }
 console.log('Rules and private choices passed');
