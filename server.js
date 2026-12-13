@@ -599,7 +599,7 @@ function resolveLootEffect(room, player, card, target = null) {
     else if (roll === 3) [...game.activeMonsters].forEach((monster) => damageMonster(room, monster, 3, card.name));
     else if (roll === 4) room.players.forEach((other) => { other.coins += 4; });
     else if (roll === 5) room.players.forEach((other) => drawLoot(room, other, 1));
-    else game.activeMonsters.forEach((monster) => { monster.hp = Math.max(0, monster.hp - 6); if (monster.hp <= 0) resolveMonsterDeath(room, monster); });
+    else [...game.activeMonsters].forEach((monster) => { monster.hp = Math.max(0, monster.hp - 6); if (monster.hp <= 0) resolveMonsterDeath(room, monster); });
     addLog(room, `${player.name} бросает кубик для «${card.name}»: ${roll}.`, 'system');
   } else if (rule.kind === 'bomb') {
     const monster = selectedMonster(game, target);
@@ -643,7 +643,8 @@ function validateRoomState(room) {
 }
 
 function validateTarget(room, target) {
-  if (!target || typeof target !== 'object') return;
+  if (target == null) return;
+  if (typeof target !== 'object' || Array.isArray(target) || (target.monsterId && target.playerId)) throw new Error('Неверная цель');
   if (target.monsterId && !room.game.activeMonsters.some((monster) => monster.id === target.monsterId)) throw new Error('Цель-монстр больше не находится на столе');
   if (target.playerId && !room.players.some((player) => player.id === target.playerId)) throw new Error('Цель-игрок не найдена');
 }
@@ -821,7 +822,7 @@ function resolveMonsterDeath(room, monster) {
     putOnStack(room, { kind: 'attackDeclaration', playerId: player.id, sourceName: player.name, target: 'deck', targetName: 'дополнительная атака колоды монстров' });
     addLog(room, `«${monster.name}»: бросок 6 требует дополнительной атаки колоды монстров.`, 'system');
   }
-  if (player.souls >= 4) game.winner = player;
+  if (player.souls >= 4) { game.winner = player; clearStack(room); }
 }
 
 function resolveStackTop(room) {
@@ -896,7 +897,7 @@ function resolveStackTop(room) {
     }
   } else if (effect.kind === 'character') {
     const player = room.players.find((item) => item.id === effect.playerId);
-    if (player) { player.characterCharged = false; player.extraLoot += 1; addLog(room, `${player.name} активирует персонажа и получает дополнительную добычу.`); }
+    if (player) { player.extraLoot += 1; addLog(room, `${player.name} активирует персонажа и получает дополнительную добычу.`); }
   } else if (effect.kind === 'item') {
     const player = room.players.find((item) => item.id === effect.playerId);
     const item = player?.treasures.find((card) => card.id === effect.itemId);
@@ -933,13 +934,13 @@ function serializeRoom(room, viewerId) {
   return {
     id: room.id,
     name: room.name,
-    hostId: room.hostId,
+    hostId: room.hostId, revision:room.revision,
     status: game ? (game.winner ? 'finished' : 'playing') : 'lobby',
     maxPlayers: room.maxPlayers,
     expansions: room.expansions,
     expansionLabels: room.expansions.map((set) => expansionLabels[set]?.label || set),
     players: room.players.map((player) => ({
-      id: player.id, name: player.name, color: player.color, connected: player.connected,
+      id: player.id, name: player.name, color: player.color, connected: player.connected, bot:Boolean(player.bot),
       character: publicCard(player.character), startingItem: publicCard(player.startingItem),
       coins: player.coins, souls: player.souls, hp: player.hp, maxHp: player.maxHp, attack: player.attack,
       handCount: player.hand.length, hand: player.id === viewerId ? player.hand.map(publicCard) : undefined,
@@ -966,7 +967,7 @@ function serializeRoom(room, viewerId) {
 }
 
 function roomSummary(room) {
-  return { id: room.id, name: room.name, players: room.players.length, maxPlayers: room.maxPlayers, status: room.game ? 'playing' : 'lobby', expansions: room.expansions.map((set) => expansionLabels[set]?.label || set), host: room.players.find((p) => p.id === room.hostId)?.name || 'хост' };
+  return { id: room.id, name: room.name, players: room.players.length, maxPlayers: room.maxPlayers, status: room.game ? (room.game.winner ? 'finished' : 'playing') : 'lobby', expansions: room.expansions.map((set) => expansionLabels[set]?.label || set), host: room.players.find((p) => p.id === room.hostId)?.name || 'хост' };
 }
 
 function broadcast(room) {
@@ -1011,7 +1012,7 @@ async function handleApi(req, res, pathname, url) {
     const room = rooms.get(roomId);
     if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
     const playerId = url.searchParams.get('playerId');
-    if (!room.players.some((player) => player.id === playerId)) return sendJson(res, 403, { error: 'Игрок не найден' });
+    if (!authorized(req, room.players.find(p => p.id === playerId))) return sendJson(res, 403, { error: 'Игрок не найден' });
     return sendJson(res, 200, { room: serializeRoom(room, playerId) });
   }
   if (req.method === 'GET' && pathname === '/api/rooms/stream') {
@@ -1024,13 +1025,14 @@ async function handleApi(req, res, pathname, url) {
   if (req.method === 'POST' && pathname === '/api/rooms') {
     const body = await parseJson(req);
     const selected = Array.isArray(body.expansions) ? body.expansions.filter((id) => availableSets.includes(id)) : [];
-    const expansions = ['Base Game V2', ...selected.filter((id) => id !== 'Base Game V2')].slice(0, 8);
+    const expansions = ['Base Game V2', ...Array.from(new Set(selected)).filter((id) => id !== 'Base Game V2')].slice(0, 8);
     const roomId = uniqueRoomId();
     const playerId = safeId('p-');
-    const room = { id: roomId, name: cleanName(body.name) || 'Подвал без названия', hostId: playerId, maxPlayers: Math.min(4, Math.max(1, Number(body.maxPlayers) || 4)), expansions, players: [basePlayer(playerId, cleanName(body.playerName), '#e86e42')], game: null };
+    const room = { revision:0, id: roomId, name: cleanName(body.name) || 'Подвал без названия', hostId: playerId, maxPlayers: Math.min(4, Math.max(1, Math.floor(Number(body.maxPlayers)) || 4)), expansions, players: [basePlayer(playerId, cleanName(body.playerName), '#e86e42')], game: null };
     rooms.set(roomId, room);
     streams.set(roomId, new Set());
     broadcastRoomList();
+    issueSession(res, room.players.find(p => p.id === playerId));
     return sendJson(res, 201, { room: serializeRoom(room, playerId), playerId });
   }
   if (req.method === 'POST' && pathname.match(/^\/api\/rooms\/[^/]+\/join$/)) {
@@ -1045,6 +1047,7 @@ async function handleApi(req, res, pathname, url) {
     room.players.push(basePlayer(playerId, cleanName(body.playerName), colors[room.players.length % colors.length]));
     broadcastRoomList();
     broadcast(room);
+    issueSession(res, room.players.find(p => p.id === playerId));
     return sendJson(res, 201, { room: serializeRoom(room, playerId), playerId });
   }
   if (req.method === 'GET' && pathname.match(/^\/api\/rooms\/[^/]+\/events$/)) {
@@ -1053,13 +1056,25 @@ async function handleApi(req, res, pathname, url) {
     if (!room) return sendJson(res, 404, { error: 'Комната не найдена' });
     const playerId = url.searchParams.get('playerId');
     const player = room.players.find((item) => item.id === playerId);
-    if (player) player.connected = true;
+    if (!authorized(req, player)) return sendJson(res,403,{error:'Нет доступа'});
+    player.connected = true;
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     const listener = { res, playerId };
     streams.get(room.id).add(listener);
-    res.write(`event: state\ndata: ${JSON.stringify(serializeRoom(room, playerId))}\n\n`);
-    const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 20000);
-    req.on('close', () => { clearInterval(heartbeat); streams.get(room.id)?.delete(listener); const player = room.players.find((p) => p.id === playerId); if (player) player.connected = false; broadcast(room); });
+    publish(room);
+    const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 10000);
+    res.on('close', () => {
+      clearInterval(heartbeat);
+      const connections = streams.get(room.id);
+      connections.delete(listener);
+      if ([...connections].some(c => c.playerId === playerId)) return;
+      if (!room.players.includes(player) || !rooms.has(room.id)) {
+        if (!connections.size && !rooms.has(room.id)) streams.delete(room.id);
+        return;
+      }
+      player.connected = false;
+      publish(room);
+    });
     return;
   }
   if (req.method === 'POST' && pathname.match(/^\/api\/rooms\/[^/]+\/action$/)) {
@@ -1069,14 +1084,54 @@ async function handleApi(req, res, pathname, url) {
     const body = await parseJson(req);
     const player = room.players.find((p) => p.id === body.playerId);
     if (!player) return sendJson(res, 403, { error: 'Игрок не найден' });
+    if (!authorized(req, player)) return sendJson(res, 403, {error:'Нет доступа'});
+    if (body.type === 'leaveLobby' && !room.game) {
+      room.players = room.players.filter(p => p !== player);
+      const human = room.players.find(p => !p.bot);
+      if (!human) rooms.delete(room.id);
+      else {
+        if (room.hostId === player.id) room.hostId = human.id;
+        room.revision++;
+        publish(room);
+      }
+      broadcastRoomList();
+      return sendJson(res, 200, {left:true});
+    }
+    if (room.players.some(p => !p.connected)) return sendJson(res, 409, {error:'Ожидаем подключения игроков'});
+    if (body.revision !== room.revision) return sendJson(res, 409, {error:'Стол обновился, повторите действие'});
+    try {
+      applyAction(room, player, body);
+      publish(room);
+      return sendJson(res, 200, {room:serializeRoom(room, player.id)});
+    } catch (error) { return sendJson(res, 400, { error: error.message }); }
+  }
+  return sendJson(res, 404, { error: 'Маршрут не найден' });
+}
+
+function applyAction(room, player, body) {
     const payload = body.payload || {};
     const game = room.game;
     const current = game ? activePlayer(room) : null;
-    try {
+
       const myIndex = playerIndex(room, player.id);
       const hasPriority = game && game.priorityPlayerIndex === myIndex;
       const stackEmpty = game && game.stack.length === 0;
-      if (body.type === 'start') {
+      if (game?.winner) throw new Error('Партия завершена');
+      if (body.type === 'transferHost') {
+        const next = room.players.find(p => p.id === payload.id && !p.bot && p.connected);
+        if (!next || room.hostId !== player.id) throw new Error('Передача недоступна');
+        room.hostId = next.id;
+      } else if (body.type === 'addBot' || body.type === 'removeBot') {
+        if (game || room.hostId !== player.id) throw new Error('Только хост в лобби');
+        if (body.type === 'addBot') {
+          if (room.players.length >= room.maxPlayers) throw new Error('Нет мест');
+          room.players.push({...basePlayer(safeId('bot-'), 'Бот ' + (1 + room.players.filter(p => p.bot).length), '#84bb98'), bot:true});
+        } else {
+          const index = room.players.findLastIndex(p => p.bot);
+          if (index < 0) throw new Error('Нет ботов');
+          room.players.splice(index, 1);
+        }
+      } else if (body.type === 'start') {
         if (room.hostId !== player.id) throw new Error('Начать игру может хост');
         if (room.game) throw new Error('Игра уже идет');
         setupGame(room);
@@ -1094,6 +1149,7 @@ async function handleApi(req, res, pathname, url) {
         }
       } else if (body.type === 'activateCharacter') {
         if (!game || !hasPriority || !player.characterCharged || player.dead) throw new Error('Персонаж сейчас не может быть активирован');
+        player.characterCharged = false;
         putOnStack(room, { kind: 'character', playerId: player.id, sourceName: player.name });
         autoResolveSinglePlayer(room);
       } else if (body.type === 'activateItem') {
@@ -1111,15 +1167,15 @@ async function handleApi(req, res, pathname, url) {
         validateTarget(room, payload.target);
         const isCurrent = current.id === player.id;
         if (stackEmpty && !isCurrent) throw new Error('Играть добычу без стека может только активный игрок');
-        if (player.lootPlayed >= 1 + player.extraLoot) throw new Error('Лимит добычи за этот ход уже использован');
-        const index = Number(payload.index); const card = player.hand[index]; if (!card) throw new Error('Карта не найдена');
+        if (player.lootPlayed >= Number(isCurrent) + player.extraLoot) throw new Error('Лимит добычи за этот ход уже использован');
+        const index = payload.index; if (!Number.isInteger(index) || index < 0) throw new Error('Неверный номер карты'); const card = player.hand[index]; if (!card) throw new Error('Карта не найдена');
         player.hand.splice(index, 1); player.lootPlayed += 1;
         putOnStack(room, { kind: 'loot', playerId: player.id, sourceName: player.name, card, target: payload.target || null });
         autoResolveSinglePlayer(room);
       } else if (body.type === 'buy' || body.type === 'buyDeck') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || player.purchaseMade || player.dead) throw new Error('Покупка сейчас недоступна');
         if (player.coins < 10) throw new Error('Нужно 10¢');
-        const index = Number(payload.index);
+        const index = payload.index; if (!Number.isInteger(index) || index < 0) throw new Error('Неверный номер карты');
         if (body.type === 'buy') {
           const card = game.shop[index]; if (!card) throw new Error('Предмет не найден');
           player.purchaseMade = true;
@@ -1132,7 +1188,8 @@ async function handleApi(req, res, pathname, url) {
         autoResolveSinglePlayer(room);
       } else if (body.type === 'attack') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || game.phase !== 'action' || (player.attacksMade || 0) >= 1 + (player.extraAttacks || 0) || player.dead) throw new Error('Атака сейчас недоступна');
-        const index = payload.target === 'deck' ? -1 : Number(payload.target);
+        if (payload.target !== 'deck' && (!Number.isInteger(payload.target) || payload.target < 0)) throw new Error('Неверная цель');
+        const index = payload.target === 'deck' ? -1 : payload.target;
         const monster = index === -1 ? null : game.activeMonsters[index];
         if (index !== -1 && !monster) throw new Error('Монстр не найден');
         if (monster && !monsterCanBeAttacked(monster)) throw new Error('Этого монстра нельзя атаковать напрямую');
@@ -1147,13 +1204,51 @@ async function handleApi(req, res, pathname, url) {
       } else if (body.type === 'claimRoom') {
         if (!game || !stackEmpty || !hasPriority || current.id !== player.id || (!game.roomDeck.length && !game.roomDiscard.length) || !game.activeRoom) throw new Error('Комната сейчас не меняется');
         if (!game.monsterKilledThisTurn) throw new Error('Комнату можно менять после победы над монстром в этом ходу');
-        game.roomDiscard.push(game.activeRoom); game.activeRoom = drawRoomCard(room) || game.activeRoom; addLog(room, `${player.name} меняет комнату.`);
+        game.monsterKilledThisTurn = false; game.roomDiscard.push(game.activeRoom); game.activeRoom = drawRoomCard(room) || game.activeRoom; addLog(room, `${player.name} меняет комнату.`);
       } else throw new Error('Неизвестное действие');
       validateRoomState(room);
-      broadcast(room); broadcastRoomList(); return sendJson(res, 200, { room: serializeRoom(room, player.id) });
-    } catch (error) { return sendJson(res, 400, { error: error.message }); }
+      room.revision++;
+}
+
+function botMove(room, player) {
+  const game = room.game;
+  if (game.stack.length) return {type:'passPriority'};
+  if (!player.dead) {
+    if (player.coins >= 10 && !player.purchaseMade && game.shop.length) return {type:'buy',payload:{index:0}};
+    if (!player.lootPlayed && player.hand.length) return {type:'playLoot',payload:{index:0}};
+    if ((player.attacksMade || 0) < 1 + (player.extraAttacks || 0)) {
+      const targets = game.activeMonsters.filter(monsterCanBeAttacked).sort((a,b) => a.hp - b.hp);
+      return {type:'attack',payload:{target:targets.length ? game.activeMonsters.indexOf(targets[0]) : 'deck'}};
+    }
   }
-  return sendJson(res, 404, { error: 'Маршрут не найден' });
+  return {type:'endTurn'};
+}
+
+function publish(room) {
+  broadcast(room);
+  if (!room.game || room.game.winner || room.game.turn === 1) broadcastRoomList();
+  clearTimeout(room.timer);
+  const player = room.players[room.game?.priorityPlayerIndex];
+  if (!player?.bot || room.game.winner || room.players.some(p => !p.connected)) return;
+  room.timer = setTimeout(() => {
+    try {
+      applyAction(room, player, botMove(room, player));
+      publish(room);
+    } catch (error) {
+      console.error(error);
+      addLog(room, 'Ошибка хода бота: ' + error.message);
+      broadcast(room);
+    }
+  }, 450);
+}
+
+function issueSession(res, player) {
+  player.secret = crypto.randomBytes(24).toString('hex');
+  res.setHeader('Set-Cookie', 'seat_' + player.id + '=' + player.secret + '; HttpOnly; SameSite=Strict; Path=/api');
+}
+
+function authorized(req, player) {
+  return player?.secret && req.headers.cookie?.split(/;\s*/).includes('seat_' + player.id + '=' + player.secret);
 }
 
 function serveStatic(req, res, pathname) {
@@ -1182,4 +1277,5 @@ server.on('error', (error) => {
   }
   throw error;
 });
-server.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Basement Table listening on ${PORT}`));
+export { applyAction, botMove, basePlayer };
+if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Basement Table listening on ${PORT}`));

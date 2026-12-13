@@ -3,15 +3,20 @@ import { withTestServer } from './harness.mjs';
 let baseUrl;
 const TURN_LIMIT = 800;
 
+const cookies = new Map();
+let revision;
 async function request(path, options = {}) {
-  const response = await fetch(`${baseUrl}${path}`, { headers: { 'Content-Type': 'application/json' }, ...options });
+  const id = options.body ? JSON.parse(options.body).playerId : new URL(path,baseUrl).searchParams.get('playerId');
+  const response = await fetch(`${baseUrl}${path}`, { headers: { Cookie:cookies.get(id) || '', 'Content-Type': 'application/json' }, ...options });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`${response.status}: ${data.error || path}`);
+  if (data.playerId) cookies.set(data.playerId, response.headers.get('set-cookie').split(';')[0]);
+  revision = data.room.revision;
   return data;
 }
 
 async function action(roomId, playerId, type, payload = {}) {
-  return request(`/api/rooms/${roomId}/action`, { method: 'POST', body: JSON.stringify({ playerId, type, payload }) });
+  return request(`/api/rooms/${roomId}/action`, { method: 'POST', body: JSON.stringify({ playerId, type, payload, revision }) });
 }
 
 function assertState(state, label) {

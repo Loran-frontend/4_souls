@@ -394,3 +394,23 @@ html, body, #app { height: 100%; }
   .landing-grid > .landing-rooms { align-self: stretch; overflow: hidden; padding: 14px; min-height: 0 !important; }
   .landing-grid > .landing-rooms .rooms-grid { overflow: auto; min-height: 0; }
 }
+
+.seat-tools, .room-heading { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.seat-tools :is(button,select) { background:#242323; color:#ffe7b0; border:1px solid #816441; border-radius:12px; min-height:44px; padding:8px 14px; cursor:pointer; max-width:100% }
+.seat-tools :is(button,select):hover { background:#493321 }
+.waiting { position:fixed; z-index:90; left:50%; top:45%; transform:translate(-50%,-50%); background:#221f20; padding:26px; border:1px solid #d2a84e; border-radius:18px; box-shadow:0 0 0 100vmax #090706bb; color:#ffe7b0; text-align:center; line-height:2; overflow-wrap:anywhere; width:min(360px,92vw) }
+@media (prefers-reduced-motion:no-preference) {
+  .action-bar .btn-primary:enabled { animation:signal 1.8s ease-in-out infinite alternate }
+  @keyframes signal { to { box-shadow:0 0 16px #ec994788 } }
+}
+@media (max-width:1100px) {
+  .room-app .room-layout { overflow:auto; min-height:0; height:calc(100dvh - 64px) }
+  .room-layout .game-grid, .room-layout .lobby-grid { display:flex; flex-direction:column; height:auto; gap:14px }
+  .game-grid > :is(.left-rail,.center-column,.right-rail) { width:100%; overflow:visible; height:auto; min-width:0 }
+  .game-grid .center-column { order:-1 }
+  .action-bar { flex-wrap:wrap; height:auto }
+  .room-layout button { min-height:44px }
+  .room-heading, .seat-tools { height:auto; max-width:100% }
+  .room-heading h1 { overflow-wrap:anywhere }
+}
+@media (prefers-reduced-motion:reduce) { * { animation:none!important; transition:none!important } }
