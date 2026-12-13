@@ -33,11 +33,14 @@ function escapeHtml(value = '') {
 function cardView(card, action = '', buttonLabel = '', extraClass = '') {
   if (!card) return '<div class="card-empty">Карта не появилась</div>';
   const reason=['playLoot','activateItem'].includes(action) ? blockedReason(card,room.game) : '';
-  const button = reason ? `<button class="card-action" disabled>${reason}</button>` : action ? `<button class="card-action js-action" data-action="${action}" data-index="${card.__index ?? ''}" data-card-id="${escapeHtml(card.id)}">${buttonLabel}</button>` : '';
+  const moves=action==='activateItem' && room.game.moves[card.id];
+  if(moves) buttonLabel=moves.some(m=>!m.disabled)?'Способности':'Условия';
+  const button = reason ? `<button class="card-action" disabled>${reason}</button>` : action ? `<button class="card-action js-action ${moves && !moves.some(m=>!m.disabled)?'unavailable':''}" data-action="${action}" data-index="${card.__index ?? ''}" data-card-id="${escapeHtml(card.id)}">${buttonLabel}</button>` : '';
   const typeLabel = card.itemKind === 'active' ? '<span class="card-kind active-kind">активный</span>' : card.itemKind === 'passive' ? '<span class="card-kind passive-kind">пассивный</span>' : '';
   return `<article class="card ${extraClass}" tabindex="0" role="group" aria-label="${escapeHtml(card.name)}" data-card-id="${escapeHtml(card.id)}" data-card='${encodeURIComponent(JSON.stringify(card)).replaceAll("'", "%27")}'>
     <img src="${card.asset}" alt="${escapeHtml(card.name)}" loading="lazy" />
     ${typeLabel}
+    ${card.counters ? `<span class="counter" aria-label="Жетонов: ${card.counters}">◆ ${card.counters}</span>` : ''}
     <div class="card-name">${escapeHtml(card.name)}</div>
     ${room?.game?.marked?.[card.id] ? `<span class="marked">✎ ${room.game.marked[card.id]}</span>` : ''}
     <div class="card-set">${escapeHtml(card.set)}</div>
@@ -381,7 +384,7 @@ function playerBoard(player) {
   const canActivate = room.game && room.game.priorityPlayerId === saved.playerId && !room.game.winner && !player.dead;
   const itemCard = (card, extra = '') => {
     const active = card.itemKind === 'active';
-    const ready = card.charged !== false;
+    const ready = card.charged !== false || Boolean(room.game.moves[card.id]);
     return cardView(card, active && canActivate && ready ? 'activateItem' : '', active && canActivate && ready ? 'активировать' : active && !ready ? 'разряжен' : '', `inventory-card ${extra}`);
   };
   const compactCards = (cards, label, empty) => `<div class="inventory-group"><div class="inventory-title"><span>${label}</span><small>${cards.length}</small></div><div class="inventory-grid">${cards.length ? cards.map((card) => itemCard(card)).join('') : `<div class="inventory-empty">${empty}</div>`}</div></div>`;
@@ -395,7 +398,7 @@ function itemRoomsView(game) {
     <small>Доступны в свой ход · ${escapeHtml(currentPlayer().name)}</small>
     <div class="inventory-grid">${game.itemRooms.map(item=>{
       const active=item.itemKind==='active';
-      const ready=mine && active && item.charged!==false;
+      const ready=mine && active && (item.charged!==false || game.moves[item.id]);
       return cardView(item,ready?'activateItem':'',ready?'Активировать':active?'Разряжено':'Пассивно');
     }).join('')}</div></section>`;
 }
@@ -420,6 +423,8 @@ function choicePanel(choice) {
   const selected=choice.selected || [];
   const deckName={monsterDeck:'Монстры',lootDeck:'Добыча',treasureDeck:'Сокровища'}[choice.deck] || 'Колода';
   const prompts = {
+    swapFrom:'Инкуб · возьмите карту для обмена',swapGive:'Инкуб · отдайте одну карту взамен',
+    returnTop:'Верните одну карту на верх колоды',discardOne:'Сбросьте одну карту',
     endOrder:'Конец хода · какой предмет сработает первым?',
     exchange:'Голова козла · выберите карты для обмена',
     endDiscard:'Конец хода · выберите карту для сброса',
@@ -436,9 +441,45 @@ function choicePanel(choice) {
     ${choice.kind==='order' || exchanging ? `<div class="pick-summary">
       <small>${exchanging?'Сбросьте любое число карт и возьмите столько же. Выбор последней карты завершит обмен.':'Только для вас · последняя карта займёт оставшееся место.'}</small>
       ${selected.length ? `<ol>${selected.map(card=>`<li>${escapeHtml(card.name)}</li>`).join('')}</ol>`:''}</div>`:''}
+    ${choice.kind==='swapFrom'?'<button class="btn js-action" data-action="choose" data-index="-1">Не обмениваться</button>':''}
     ${exchanging?`<button class="btn btn-primary js-action" data-action="choose" data-index="-1">${selected.length?'Обменять · '+selected.length:'Пропустить'}</button>`:''}
     <div class="hand">${choice.cards.map((card,index)=>cardView({...card,__index:index},choice.kind==='peek'?'':'choose',exchanging?'В обмен':'Выбрать')).join('')}</div>
     ${choice.kind==='peek'?'<button class="btn-primary js-action" data-action="choose" data-index="0">Продолжить</button>':''}</section>`;
+}
+
+function abilityDialog(card,moves) {
+  const me=room.players.find(isMe);
+  const revision=room.revision;
+  const costText=cost=>[
+    cost.tap?'Разрядить':'',cost.coins?`${cost.coins}¢`:'',
+    cost.tokens?`◆ ${cost.tokens}`:'',cost.discard?'Сбросить карту':''
+  ].filter(Boolean).join(' + ');
+  const submit=(move,payment)=>{
+    modalRoot.replaceChildren();
+    if(room?.revision!==revision) return showToast('Положение на столе изменилось');
+    performAction('activateItem',{cardId:card.id,ability:move.id,payment});
+  };
+  modalRoot.innerHTML=`<div class="modal-backdrop" data-close-modal>
+    <section class="modal aim ability" role="dialog" aria-modal="true" aria-label="Способности">
+      <button class="modal-close" aria-label="Закрыть" data-close-modal>×</button>
+      <div class="eyebrow">Способности</div><h2>${escapeHtml(card.name)}</h2>
+      <p class="ability-wallet">◆ ${card.counters} · ${me.coins}¢ · В руке ${me.hand.length}</p>
+      <div class="ability-list">${moves.map((m,i)=>`<button data-ability="${i}" ${m.disabled?'disabled':''}>
+        <span>${escapeHtml(m.label)}</span><b>${costText(m.cost)}</b></button>`).join('') || '<p>Пока нет подходящих целей.</p>'}</div>
+      <button class="wide" data-close-modal>Отмена</button>
+    </section></div>`;
+  modalRoot.querySelector('.modal-close').focus();
+  for(const button of modalRoot.querySelectorAll('[data-ability]')) button.onclick=()=>{
+    const move=moves[Number(button.dataset.ability)];
+    if(!move.cost.discard) return submit(move);
+    const list=modalRoot.querySelector('.ability-list');
+    list.innerHTML=`<p>Выберите карту для оплаты</p>
+      ${me.hand.map((c,i)=>`<button data-pay="${i}"><img src="${c.asset}" alt=""><span>${escapeHtml(c.name)}</span><b>Сбросить</b></button>`).join('')}
+      <button class="wide" data-back>Назад</button>`;
+    list.querySelector('[data-back]').onclick=()=>abilityDialog(card,moves);
+    for(const option of list.querySelectorAll('[data-pay]')) option.onclick=()=>submit(move,Number(option.dataset.pay));
+    list.querySelector('[data-pay]')?.focus();
+  };
 }
 
 function cardAction(button) {
@@ -450,6 +491,7 @@ function cardAction(button) {
   const selected=document.querySelector('#target-monster')?.value;
   const target=selected?.startsWith('player:')?{playerId:selected.slice(7)}:selected?{monsterId:selected}:{};
   const card=JSON.parse(decodeURIComponent(button.closest('.card').dataset.card));
+  if(type==='activateItem' && room.game.moves[card.id]) return abilityDialog(card,room.game.moves[card.id]);
   if (['the_d6','book_of_belial','i_the_magician','dice_shard'].includes(card.key) && !room.game.stack.some(e=>e.kind==='attackRoll')) return showToast('Дождитесь броска атаки в стеке');
   const options={mini_mush:[-1,-2],godhead:[1,6],lucky_foot:[1,2],i_the_magician:[1,2,3,4,5,6],book_of_belial:[-1,1],xiv_temperance:[1,2]}[card.key];
   const send=()=>performAction(type,type==='playLoot'?{index,target}:{cardId:card.id,target});

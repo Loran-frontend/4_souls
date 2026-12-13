@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "npm run test:interface && node test/rules.mjs && node test/seats.mjs && npm run test:stack && npm run test:games",
+    "test": "npm run test:interface && node test/rules.mjs && node test/abilities.mjs && node test/seats.mjs && npm run test:stack && npm run test:games",
     "test:interface": "node test/interface-smoke.mjs",
     "test:games": "node test/simulate-games.mjs",
     "test:stack": "node test/stack-smoke.mjs"

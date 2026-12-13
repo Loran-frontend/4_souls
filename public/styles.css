@@ -233,3 +233,13 @@ em {font-style:normal;color:var(--hot)}
 .wild-actions button {color:var(--mint);min-height:44px}
 .wild-actions button:hover {border-color:var(--mint)}
 .marked {background:#302951;color:#dfc7ff;border:1px solid #aa91ed;font-weight:bold;border-radius:6px;padding:1px 5px}
+.ability-wallet,.counter {color:#ffd27b;font-weight:750}
+.counter {position:absolute;top:5px;right:4px;padding:3px 7px;border-radius:10px;background:#191522f5;border:1px solid #bc944e;font-size:.84rem}
+.ability-wallet {margin:8px 0}
+.ability-list {display:grid;gap:7px;margin:12px 0}
+.ability-list button {display:flex;align-items:center;gap:9px;min-height:46px;text-align:left;overflow-wrap:anywhere}
+.ability-list b {margin-left:auto;color:var(--mint);max-width:45%;text-align:right}
+.ability-list img {width:40px;border-radius:4px}
+.ability-list button:hover:enabled {border-color:var(--mint)}
+.card:has(.unavailable) .card-action {background:#292c39;color:var(--muted)}
+.card:has(.unavailable) img {box-shadow:none}
