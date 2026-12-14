@@ -466,8 +466,14 @@ function choicePanel(choice) {
   if(choice.kind==='heart') return `<section class="panel choose"><div class="panel-label">Святое сердце · выпала единица</div>
     <div class="seat-tools"><button class="btn js-action" data-action="choose" data-index="0">Оставить 1</button>
     <button class="btn btn-primary js-action" data-action="choose" data-index="1">Изменить на 6</button></div></section>`;
+  if(choice.kind==='classic' || choice.kind==='bargain') {
+    const dice=choice.kind==='classic';
+    const options=dice ? choice.rolls.map(n=>'⚄ Выбрать '+n) : ['Получить 1¢','Отказаться'];
+    return `<section class="panel choose"><div class="panel-label">${dice?'Классический бросок · выберите результат':'Сделка хранителя · если вы согласитесь, владелец тоже получит 1¢'}</div>
+      <div class="actions">${options.map((label,i)=>`<button class="btn js-action" data-action="choose" data-index="${i}">${label}</button>`).join('')}</div></section>`;
+  }
   if(choice.kind==='eventTarget') {
-    const title={soul_of_envy:'Душа Зависти · выберите игрока с минимумом душ',soul_of_sloth:'Душа Лени · выберите игрока с минимумом предметов',pestilence:choice.firstTarget?'Мор · 2 из 2. Можно выбрать ту же цель':'Мор · распределите 2 урона. Выберите первую цель',pride:'Гордыня · кто сбросит две карты?',greedling:'Кто потеряет 7¢?',dank_globin:'Кто сбросит две карты?',
+    const title={classicJudge:'Выпало '+choice.rolls?.join(' и ')+' · кто выберет результат?',soulbond:'Связь душ · выберите другого игрока, который погибнет',virtuesDamage:'Книга добродетелей · кому нанести 1 урон?',virtuesLoot:'Книга добродетелей · с кем взять по карте добычи?',soul_of_envy:'Душа Зависти · выберите игрока с минимумом душ',soul_of_sloth:'Душа Лени · выберите игрока с минимумом предметов',pestilence:choice.firstTarget?'Мор · 2 из 2. Можно выбрать ту же цель':'Мор · распределите 2 урона. Выберите первую цель',pride:'Гордыня · кто сбросит две карты?',greedling:'Кто потеряет 7¢?',dank_globin:'Кто сбросит две карты?',
       moms_eye:'Чью руку посмотреть?',wizoob:'Кто потеряет душу?',the_lamb:'У кого забрать душу?',
       satan:'Сатана · выберите игрока, который погибнет',ring_of_flies:'У кого взять случайную карту?',lust_for_blood:'Жажда крови · выберите соперника для поединка',greed_event:'Алчность · кто потеряет монеты?',soulRecipient:'Кому передать душу?',
       wrathVote:'Гнев · проголосуйте за другого игрока',wrathWinner:'Кто получит право украсть душу?',wrathTake:'У кого забрать душу?',
@@ -496,6 +502,9 @@ function choicePanel(choice) {
   const selected=choice.selected || [];
   const deckName={monsterDeck:'Монстры',lootDeck:'Добыча',treasureDeck:'Сокровища'}[choice.deck] || 'Колода';
   const prompts = {
+    clearShop:'Непостоянный · выберите товар для сброса',
+    glitch:'Глюк · выберите предмет магазина для копирования способностей',
+    borrow:'Лемегетон · выберите невечный предмет для уничтожения',
     stealPrize:'Мёртвая рука мамы · заберите предмет',
     shadow:'Тень · какой предмет потеряет погибший игрок?',
     restock:'Пополнение · выберите товары для замены',
@@ -551,7 +560,7 @@ function abilityDialog(card,moves) {
   const revision=room.revision;
   const costText=cost=>[
     cost.tap?'Разрядить':'',cost.hp?`${cost.hp} ♥`:'',cost.coins?`${cost.coins}¢`:'',
-    cost.tokens?`◆ ${cost.tokens}`:'',cost.discard?'Сбросить карту':'',cost.sacrifice?'Уничтожить 2 предмета':''
+    cost.tokens?`◆ ${cost.tokens}`:'',cost.discard===2?'Сбросить 2 карты':cost.discard?'Сбросить карту':'',cost.sacrifice?'Уничтожить 2 предмета':''
   ].filter(Boolean).join(' + ');
   const submit=(move,payment)=>{
     modalRoot.replaceChildren();
@@ -570,21 +579,23 @@ function abilityDialog(card,moves) {
   modalRoot.querySelector('.modal-close').focus();
   for(const button of modalRoot.querySelectorAll('[data-ability]')) button.onclick=()=>{
     const move=moves[Number(button.dataset.ability)];
-    if(move.cost.sacrifice) {
-      const candidates=me.treasures.filter(t=>!t.eternal);
+    if(move.cost.sacrifice || move.cost.discard===2) {
+      const loot=move.cost.discard===2;
+      const candidates=loot?me.hand:me.treasures.filter(t=>!t.eternal);
       const list=modalRoot.querySelector('.ability-list');
       const chosen=new Set();
-      list.innerHTML=`<p>Выберите два предмета для уничтожения</p>
+      list.innerHTML=`<p>${loot?'Выберите две карты добычи для оплаты':'Выберите два предмета для уничтожения'}</p>
         ${candidates.map((c,i)=>`<button data-sacrifice="${i}" aria-pressed="false"><img src="${c.asset}" alt=""><span>${escapeHtml(c.name)}</span><b>Выбрать</b></button>`).join('')}
-        <button data-confirm disabled>Уничтожить выбранные</button><button data-back>Назад</button>`;
+        <button data-confirm disabled>${loot?'Сбросить':'Уничтожить'} выбранные</button><button data-back>Назад</button>`;
       const confirm=list.querySelector('[data-confirm]');
       list.querySelector('[data-back]').onclick=()=>abilityDialog(card,moves);
       for(const option of list.querySelectorAll('[data-sacrifice]')) option.onclick=()=>{
-        const id=candidates[Number(option.dataset.sacrifice)].id;
+        const index=Number(option.dataset.sacrifice);
+        const id=loot?index:candidates[index].id;
         if(chosen.has(id)) chosen.delete(id);
         else if(chosen.size<2) chosen.add(id);
         option.setAttribute('aria-pressed',String(chosen.has(id)));
-        option.querySelector('b').textContent=chosen.has(id)?'✓ Уничтожить':'Выбрать';
+        option.querySelector('b').textContent=chosen.has(id)?(loot?'✓ Сбросить':'✓ Уничтожить'):'Выбрать';
         confirm.disabled=chosen.size!==2;
       };
       confirm.onclick=()=>submit(move,[...chosen]);
@@ -604,6 +615,7 @@ function abilityDialog(card,moves) {
 function cardAction(button) {
   const type=button.dataset.action;
   const index=Number(button.dataset.index);
+  if(type==='activateCharacter' && button.dataset.mode) return performAction(type,{mode:button.dataset.mode});
   if (['buy','choose'].includes(type)) return performAction(type,{index});
   if (['attack','attackDeck'].includes(type)) return performAction('attack',{target:type==='attackDeck'?'deck':index});
   if (!['playLoot','activateItem'].includes(type)) return performAction(type);
@@ -649,6 +661,7 @@ function actionBar(canAct, stackEmpty, hasPriority) {
       <option value="">Выбрать позже</option><optgroup label="Монстры">${targets}</optgroup>
       <optgroup label="Игроки">${room.players.filter(p=>!p.dead).map(p=>`<option value="player:${p.id}">${escapeHtml(p.name)}</option>`).join('')}</optgroup></select></label>
     <button class="btn btn-ghost js-action" data-action="activateCharacter" title="Получить дополнительный розыгрыш добычи" ${hasPriority && me.characterCharged && !me.dead ? '' : 'disabled'}>↻ Персонаж</button>
+    ${me.character?.key==='the_capricious'?`<button class="btn btn-ghost js-action" data-action="activateCharacter" data-mode="clearShop" ${hasPriority && me.characterCharged && !me.dead && room.game.shop.length?'':'disabled'}>↻ Сбросить товар</button>`:''}
     ${stackEmpty ? `<button class="btn btn-primary js-action" data-action="endTurn" ${canAct && hasPriority && !room.game.mustAttack && !room.game.deckAttacks && !room.game.forcedMonster ? '' : 'disabled'}>Завершить ход →</button>` : ''}
     </div></div>`;
 }

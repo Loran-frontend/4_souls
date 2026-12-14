@@ -439,3 +439,130 @@ for(const split of [true,false]) {
   if(g.choice) act('choose',{index:0});
   assert.equal(a.souls,1);
 }
+{
+  const {a,b,view,use,resolve,choose}=setup('r-keepers_bargain');
+  assert.equal(view().shopPrice,7);
+  assert.equal(view().deckPrice,10);
+  const coins=[a.coins,b.coins];
+  use('bargain');resolve();
+  assert.equal(view().choice.cards,undefined);
+  assert.throws(()=>choose(0));
+  choose(0,b);
+  assert.deepEqual([a.coins,b.coins],coins.map(n=>n+1));
+}
+{
+  const {a,g,item,use,resolve,act,choose}=setup('r-lemegeton');
+  item.eternal=true;
+  g.treasureDeck.unshift(get('b2-mr_boom'));
+  use('borrow');resolve();
+  assert.equal(a.treasures.length,2);
+  act('endTurn');resolve();resolve();
+  assert.equal(g.choice.kind,'borrow');
+  assert.equal(g.choice.cards.length,1);
+  choose(0);
+  assert.deepEqual(a.treasures,[item]);
+}
+{
+  const {a,g,act,use,resolve}=setup('r-ibs');
+  const coins=a.coins;
+  use('threeCoins',0);resolve();
+  assert.equal(a.coins,coins+3);
+  const card={...get('b2-mr_boom'),charged:true,itemKind:'active'};
+  a.treasures.push(card);
+  g.stack.push({id:'target',kind:'item',card,playerId:a.id,itemId:card.id});
+  const hand=[...a.hand];
+  for(const payment of [[1,1],[0,9],[1],1]) assert.throws(()=>use('interrupt',payment));
+  assert.deepEqual(a.hand,hand);
+  use('interrupt',[0,1]);resolve();
+  assert.equal(g.stack.length,0);
+  assert.deepEqual(a.hand,hand.slice(2));
+  act('attack',{target:0});resolve();
+  use('stopOwn',0);resolve();
+  assert.equal(g.combat,null);
+  assert.equal(a.extraAttacks,0);
+}
+{
+  const {a,b,g,use,choose,view,act,resolve}=setup('r-classic_roller');
+  act('attack',{target:0});resolve();
+  use('classic');resolve();
+  assert.equal(view().choice.kind,'eventTarget');
+  choose(0,a);
+  assert.equal(view().choice.rolls,undefined);
+  const rolls=view(b).choice.rolls;
+  assert.equal(rolls.length,2);
+  choose(1,b);
+  assert.equal(g.stack.at(-1).roll,rolls[1]);
+}
+{
+  const {g,act,use,resolve}=setup('r-gello');
+  const [m]=g.activeMonsters;
+  Object.assign(m,{maxHp:4,hp:2});
+  const other={...get('b2-lust'),hp:3,maxHp:3};
+  g.monsterSlots=2;
+  g.activeMonsters.push(other);
+  act('attack',{target:0});resolve();
+  use('gello');resolve();
+  assert.deepEqual([m.hp,other.hp],[4,1]);
+  assert.ok(g.combat);
+}
+{
+  const {a,g,roll,resolve}=battle('fly');
+  a.treasures=[get('r-dead_weight')];
+  roll(1);resolve();resolve();
+  assert.equal(a.hp,2);
+  assert.equal(g.stack.at(-1).kind,'attackRoll');
+}
+{
+  const {a,b,g,roll,resolve,choose}=battle('fly');
+  a.treasures=[{...get('r-soulbond'),eternal:true}];
+  const hand=[...a.hand];
+  a.hp=1;
+  roll(1);resolve();resolve();resolve();
+  assert.deepEqual(a.hand,hand);
+  assert.equal(g.choice.deck.k,'soulbond');
+  choose(0);
+  assert.equal(b.deathPending,true);
+}
+{
+  const {a,b,g,roll,resolve,choose}=battle('fly',1);
+  a.treasures=[get('r-book_of_virtues')];
+  const hands=[a.hand.length,b.hand.length];
+  roll(6);resolve();
+  assert.equal(g.choice.deck.k,'virtuesLoot');
+  choose(0);
+  assert.deepEqual([a.hand.length,b.hand.length],hands.map(n=>n+1));
+}
+{
+  const {a,b,g,act,resolve,choose}=setup('r-glitch');
+  b.treasures=a.treasures;
+  a.treasures=[];
+  g.shop=[{...get('b2-mr_boom'),itemKind:'active'},{...get('b2-the_d6'),itemKind:'active'}];
+  act('endTurn');resolve();resolve();
+  assert.equal(g.choice.kind,'glitch');
+  choose(0,b);
+  assert.equal(b.treasures[0].name,g.shop[0].name);
+  resolve();act('endTurn',{},b);resolve();resolve();
+  choose(1,b);
+  assert.equal(b.treasures[0].name,g.shop[1].name);
+  assert.equal(b.treasures[0].charged,true);
+}
+{
+  const {a,g,act,resolve,choose}=setup('r-glitch');
+  a.character=get('b2-isaac');
+  assert.throws(()=>act('activateCharacter',{mode:'clearShop'}));
+  assert.ok(a.characterCharged);
+  a.character=get('r-the_capricious');
+  const first=g.shop[0];
+  act('activateCharacter',{mode:'clearShop'});resolve();
+  choose(0);
+  assert.ok(!g.shop.includes(first));
+  assert.equal(g.shop.length,g.shopSlots);
+  assert.equal(a.extraLoot,0);
+}
+for(const [souls,power] of [[0,1],[1,2],[2,2],[3,3]]) {
+  const {a,act,resolve}=setup('r-soulbond');
+  a.character=get('r-the_baleful');
+  a.souls=souls;
+  act('activateCharacter');resolve();
+  assert.equal(a.attack,power);
+}

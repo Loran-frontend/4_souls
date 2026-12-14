@@ -4,9 +4,9 @@ export function abilities(room, player, item, key, isMonsterEvent) {
   const g=room.game;
   const moves=[];
   const add=(mode,label,cost={},target={})=>{
-    const id=JSON.stringify([mode,target.playerId,target.monsterId,target.deck,target.itemId,target.effectId,target.prediction]);
+    const id=JSON.stringify([mode,target.playerId,target.monsterId,target.deck,target.itemId??target.otherMonsterId,target.effectId,target.prediction]);
     const disabled=Boolean((cost.hp && player.hp<=cost.hp) || (cost.tap && item.charged===false) || (cost.coins>player.coins) ||
-      (cost.tokens>(item.counters||0)) || (cost.discard && !player.hand.length));
+      (cost.tokens>(item.counters||0)) || (cost.discard && player.hand.length<Number(cost.discard)));
     moves.push({id,label,cost,disabled,mode,target});
   };
   const tap={tap:true};
@@ -19,6 +19,22 @@ export function abilities(room, player, item, key, isMonsterEvent) {
   const decks=[['loot','Добыча'],['treasure','Сокровища'],['monster','Монстры']];
   if(g.activeRoom) decks.push(['room','Комнаты']);
   switch(key) {
+    case 'ibs':
+      if(g.combat?.playerId===player.id && !g.combat.duel) add('stopOwn','Отменить свою атаку',{discard:1},{monsterId:g.combat.targetId});
+      add('threeCoins','Получить 3¢',{discard:1});
+      for(const effect of g.stack) if(['loot','item'].includes(effect.kind) && !effect.copy)
+        add('interrupt','Отменить · '+effect.card.name,{discard:2},{effectId:effect.id});
+      break;
+    case 'classic_roller':
+      if(roll && room.players.length>1) add('classic','Перебросить двумя кубиками',tap,{effectId:roll.id});
+      break;
+    case 'keepers_bargain': add('bargain','Предложить каждому сопернику 1¢',tap);break;
+    case 'lemegeton': add('borrow','Взять сокровище · уничтожить предмет в конце своего хода',tap);break;
+    case 'gello':
+      if(g.combat && !g.combat.duel) {
+        for(const m of g.activeMonsters) if(m.id!==g.combat.targetId) add('gello','Перенести урон · '+m.name,tap,{otherMonsterId:m.id,monsterId:g.combat.targetId});
+      }
+      break;
     case 'the_bone':
       add('charge','Положить жетон',tap);
       if(roll) add('boost','+1 к броску атаки',{tokens:1},{effectId:roll.id});
@@ -159,9 +175,12 @@ export function payAbility(game,player,item,moves,payload) {
   const move=moves.find(m=>m.id===payload.ability);
   if(!move || move.disabled) throw new Error('Способность недоступна или не хватает ресурсов');
   const cost=move.cost;
-  if(cost.discard && (!Number.isInteger(payload.payment) || !player.hand[payload.payment]))
-    throw new Error('Выберите карту для оплаты');
-  if(cost.discard) game.lootDiscard.push(player.hand.splice(payload.payment,1)[0]);
+  if(cost.discard) {
+    const indices=cost.discard===2 ? payload.payment : [payload.payment];
+    if(!Array.isArray(indices) || indices.length!==Number(cost.discard) || new Set(indices).size!==indices.length ||
+       indices.some(i=>!Number.isInteger(i) || !player.hand[i])) throw new Error('Выберите разные карты для оплаты');
+    for(const i of [...indices].sort((a,b)=>b-a)) game.lootDiscard.push(player.hand.splice(i,1)[0]);
+  }
   if(cost.hp) player.hp-=cost.hp;
   if(cost.tap) item.charged=false;
   if(cost.coins) player.coins-=cost.coins;

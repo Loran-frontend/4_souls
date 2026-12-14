@@ -676,6 +676,23 @@ function answerChoice(room,player,index) {
     g.lootDiscard.push(player.hand.splice(player.hand.indexOf(card),1)[0]);
     if(c.deck>1) eventDiscard(room,player,c.deck-1);
   }
+  if(c.kind==='clearShop' && g.shop.includes(card)) {
+    discardItem(g,g.shop.splice(g.shop.indexOf(card),1)[0]);
+    refill(room);
+  }
+  if(c.kind==='glitch') {
+    const item=c.deck;
+    if(player.treasures.includes(item) && g.shop.includes(card)) {
+      item.glitchBase??={...item};
+      Object.assign(item,{ocrKey:card.ocrKey,name:card.name,asset:card.asset,itemKind:card.itemKind,charged:true,counters:0});
+    }
+  }
+  if(c.kind==='bargain' && index===0) {grantCoins(player,1);grantCoins(c.deck,1);}
+  if(c.kind==='classic') {
+    const e=g.stack.find(t=>t.id===c.deck.effectId);
+    if(e) e.roll=c.deck.rolls[index];
+  }
+  if(c.kind==='borrow') destroyItem(room,player,card);
   if(c.kind==='fatigue' || c.kind==='recharge') card.charged=true;
   if(c.kind==='restock') {
     const i=g.shop.indexOf(card);
@@ -735,6 +752,13 @@ function answerChoice(room,player,index) {
   if(c.kind==='eventTarget') {
     const {targets,k}=c.deck;
     const victim=targets[index];
+    if(k==='classicJudge') openChoice(room,victim,'classic',[card,card],c.deck);
+    if(k==='soulbond') queueDeath(room,victim,victim.hp);
+    if(k==='virtuesLoot') {drawLoot(room,player,1);drawLoot(room,victim,1);}
+    if(k==='virtuesDamage') {
+      if(room.players.includes(victim)) applyPlayerDamage(room,victim,1);
+      else damageMonster(room,victim,1,'Книга добродетелей');
+    }
     if(c.deck.bonus) claimBonus(room,c.deck.bonus,victim);
     if(k==='pestilence') {
       // Select both points before resolving damage. Assigning both to the same
@@ -989,7 +1013,7 @@ function monsterRule(card) {
 
 const passiveItems = new Set(('bobs_brain baby_haunt belly_button breakfast brimstone bum-bo cambion_conception champion_belt charged_baby cheese_grater curse_of_the_tower daddy_haunt dads_lost_coin dark_bum dead_bird dinner dry_baby edens_blessing empty_vessel eye_of_greed fanny_pack finger goat_head greeds_gullet guppys_collar ipecac meat moms_box moms_coin_purse moms_purse moms_razor monstros_tooth polydactyly restock sacred_heart shadow shiny_rock spider_mod starter_deck steamy_sale suicide_king synthoil tarot_cloth the_blue_map the_chest the_compass the_d10 the_dead_cat the_habit the_map the_midas_touch the_polaroid the_relic theres_options trinity_shield').split(' '));
 const priceOf = (game,player,source) => game.freeShop ? 0 : source==='deck' ? 10 :
-  Math.max(0,10-5*Number(has(player,'steamy_sale'))-5*Number(slug(game.activeRoom)==='blessing_of_steam'));
+  Math.max(0,10-3*Number(has(player,'keepers_bargain'))-5*Number(has(player,'steamy_sale'))-5*Number(slug(game.activeRoom)==='blessing_of_steam'));
 
 // Apply only the change in each continuous bonus, preserving damage and temporary buffs.
 function syncBonuses(room) {
@@ -1002,7 +1026,8 @@ function syncBonuses(room) {
     p.maxHp+=hp-(p.hpBonus||0);
     if (!p.dead && !p.deathPending) p.hp=Math.max(1,p.hp+hp-(p.hpBonus||0));
     p.hpBonus=hp;
-    const power=Number(bumLevel(p)>=10)+badge('sword')+Number(!p.hand.length && has(p,'empty_vessel'))+Math.floor((p.treasures.find(t=>slug(t)==='abyss')?.counters||0)/2)+Number(zone==='samsons_blessing')+Number(has(p,'brimstone'))+Number(has(p,'ipecac'));
+    const baleful=slug(p.character)==='the_baleful'?Number(p.souls>=1)+Number(p.souls>=3):0;
+    const power=baleful+Number(bumLevel(p)>=10)+badge('sword')+Number(!p.hand.length && has(p,'empty_vessel'))+Math.floor((p.treasures.find(t=>slug(t)==='abyss')?.counters||0)/2)+Number(zone==='samsons_blessing')+Number(has(p,'brimstone'))+Number(has(p,'ipecac'));
     p.attack+=power-(p.powerBonus||0);
     p.powerBonus=power;
   }
@@ -1556,12 +1581,51 @@ function replaceItem(room,t) {
     refill(room);
   }
 }
+function stopCombat(game) {
+  game.combat=null;
+  game.stack=game.stack.filter(e=>!['attackDeclaration','attackRoll','combatDamage','playerDamage'].includes(e.kind));
+}
 function resolveAbility(room,player,item,target) {
   const game=room.game;
   const other=room.players.find(p=>p.id===target.playerId);
   const monster=game.activeMonsters.find(m=>m.id===target.monsterId);
   const discard=()=>openChoice(room,player,'discardOne',[...player.hand]);
   switch(target.mode) {
+    case 'classic': {
+      const e=game.stack.find(t=>t.id===target.effectId);
+      if(!e) break;
+      const roller=room.players.find(p=>p.id===e.playerId);
+      const rolls=[die(),die()];
+      addLog(room,roller.name+' бросает два кубика · '+rolls.join(' и '));
+      pickTarget(room,roller,'classicJudge',room.players.filter(p=>p!==roller),{rolls,effectId:e.id});
+      break;
+    }
+    case 'threeCoins': grantCoins(player,3);break;
+    case 'interrupt': {
+      const e=game.stack.find(t=>t.id===target.effectId);
+      if(e?.kind==='loot' && !e.copy) game.lootDiscard.push(e.card);
+      game.stack=game.stack.filter(t=>t!==e);
+      break;
+    }
+    case 'stopOwn':
+      if(game.combat?.playerId===player.id && game.combat.targetId===target.monsterId) stopCombat(game);
+      break;
+    case 'gello': {
+      if(!monster || game.combat?.targetId!==monster.id) break;
+      const amount=monster.maxHp-monster.hp;
+      monster.hp=monster.maxHp;
+      const victim=game.activeMonsters.find(m=>m.id===target.otherMonsterId);
+      if(amount>0 && victim) damageMonster(room,victim,amount,item.name);
+      if(player!==activePlayer(room)) {stopCombat(game);activePlayer(room).extraAttacks++;}
+      break;
+    }
+    case 'bargain':
+      for(const p of room.players) if(p!==player) afterChoice(room,()=>openChoice(room,p,'bargain',[item,item],player));
+      break;
+    case 'borrow':
+      grantTreasure(room,player);
+      (player.borrowed??=[]).push(item);
+      break;
     case 'donate': {
       const t=player.treasures.find(c=>c.id===target.itemId && !c.eternal);
       if(other && t && !player.protectedItems) {
@@ -1732,8 +1796,7 @@ function resolveAbility(room,player,item,target) {
     }
     case 'cancelAttack':
       if(game.combat || game.stack.some(e=>e.kind==='attackDeclaration')) {
-        game.combat=null;
-        game.stack=game.stack.filter(e=>!['attackDeclaration','attackRoll','combatDamage','playerDamage'].includes(e.kind));
+        stopCombat(game);
         activePlayer(room).extraAttacks++;
       }
       break;
@@ -2099,6 +2162,14 @@ function topMonster(room, combat) {
   return room.game.activeMonsters.find((monster) => monster.id === combat?.targetId);
 }
 
+function chooseGlitch(room,player,item) {
+  if(item.glitchBase) {
+    const original=item.glitchBase;
+    for(const k of Object.keys(item)) delete item[k];
+    Object.assign(item,original);
+  }
+  openChoice(room,player,'glitch',[...room.game.shop],item);
+}
 function beginTurn(room) {
   const game = room.game;
   const player = activePlayer(room);
@@ -2137,6 +2208,7 @@ function beginTurn(room) {
   syncBonuses(room);
   putOnStack(room, { kind: 'lootDraw', playerId: player.id, sourceName: player.name, amount }, game.activePlayerIndex);
   for(const curse of player.curses) if(slug(curse)==='curse_of_pain') applyPlayerDamage(room,player,1);
+  for(const t of player.treasures) if(t.glitchBase || slug(t)==='glitch') afterChoice(room,()=>chooseGlitch(room,player,t));
   if(has(player,'restock')) afterChoice(room,()=>openChoice(room,player,'restock',[...game.shop]));
   if(has(player,'dark_bum')) afterChoice(room,()=>{
     const n=game.lastRoll=die();
@@ -2185,6 +2257,17 @@ function advanceEnd(room) {
     return;
   }
   if(!g.endItems) resolveEndEffects(room,player);
+  while(player.borrowed?.length) {
+    player.borrowed.shift();
+    if(!player.protectedItems) openChoice(room,player,'borrow',player.treasures.filter(t=>!t.eternal));
+    if(g.choice) return;
+  }
+  if(g.endGlitch) {
+    const item=g.endGlitch;
+    g.endGlitch=null;
+    chooseGlitch(room,player,item);
+    if(g.choice) return;
+  }
   while(g.endItems.length) {
     if(g.endItems.length>1) return openChoice(room,player,'endOrder',g.endItems);
     resolveEndItem(room,player,g.endItems.pop());
@@ -2201,6 +2284,7 @@ function advanceEnd(room) {
 
 function resolveEndEffects(room,player) {
   const game=room.game;
+  game.endGlitch=player.treasures.find(t=>t.glitchBase || slug(t)==='glitch');
   game.endItems=player.treasures.concat(game.itemRooms).filter(item=>endItemKeys.has(slug(item)));
   const zone=slug(game.activeRoom);
   for(const item of player.treasures) if(slug(item)==='hypercoagulation' && item.counters>=3) {
@@ -2255,7 +2339,7 @@ function passTurn(room) {
     p.reflectTo=p.prediction=null;
     for(const t of p.treasures) if(t.revert) Object.assign(t,t.revert,{revert:null});
     p.preventDeath=p.goldKey=p.protectedItems=false;
-    if (p===player && !cursed(p,'impulse') && ['the_d6','yum_heart','book_of_belial','blood_lust','holy_mantle'].includes(slug(p.startingItem))) p.startingItem.charged=true;
+    if (p===player && !cursed(p,'impulse') && ['the_d6','yum_heart','book_of_belial','blood_lust','holy_mantle','classic_roller','dead_weight'].includes(slug(p.startingItem))) p.startingItem.charged=true;
   }
   for(const m of game.activeMonsters) {
     m.attack-=m.bonusAttack||0;
@@ -2331,13 +2415,14 @@ function resolvePlayerDeath(room, player) {
       ['attackRoll','combatDamage','attackDeclaration','playerDamage','purchase','endDeclaration'].includes(e.kind)));
     game.endTurnRequested=true;
   }
+  if(has(player,'soulbond')) afterChoice(room,()=>pickTarget(room,player,'soulbond',room.players.filter(p=>p!==player && !p.dead && !p.deathPending)));
   loseTreasure(room,player);
   if(!game.choice) payLootPenalty(room,player);
 }
 
 function payLootPenalty(room,player) {
   if(room.game.winner) return;
-  if(!has(player,'rib_of_greed')) {
+  if(!has(player,'rib_of_greed') && !has(player,'soulbond')) {
     if(player.hand.length>1) return openChoice(room,player,'penalty',[...player.hand]);
     const shadow=room.players.find(p=>p!==player && has(p,'shadow'));
     if(player.hand.length) (shadow?shadow.hand:room.game.lootDiscard).push(player.hand.pop());
@@ -2457,6 +2542,7 @@ function resolveMonsterDeath(room, monster, killingRoll=null) {
   const reward = multiplier*(monster.reward === 'roll' ? roll() : monster.reward || 0);
   const loot = multiplier*(monster.loot === 'roll' ? roll() : monster.loot || 0);
   for(const p of room.players) if(has(p,'the_midas_touch')) grantCoins(p,3);
+  if(has(player,'book_of_virtues')) afterChoice(room,()=>pickTarget(room,player,'virtuesLoot',room.players.filter(p=>p!==player)));
   if(has(player,'berserk')) addHealth(player,1);
   if(has(player,'ceremonial_blade')) drawLoot(room,player,1);
   if(slug(game.activeRoom)==='greed_mode') grantCoins(player,Number(monster.evasion)||0);
@@ -2650,7 +2736,13 @@ function resolveEffect(room) {
       return;
     }
     if (effect.target === 'monster') {
+      const hp=monster.hp;
       damageMonster(room,monster,effect.amount,player.name,combat.roll);
+      if(monster.hp<hp && has(player,'book_of_virtues')) {
+        const n=die();
+        addLog(room,'Книга добродетелей · бросок '+n);
+        if(n>=5) afterChoice(room,()=>pickTarget(room,player,'virtuesDamage',room.players.filter(p=>!p.dead).concat(game.activeMonsters)));
+      }
       if (monster.hp>0 && !player.dead && !player.deathPending && game.combat) putOnStack(room,{kind:'attackRoll',playerId:player.id,sourceName:player.name,roll:die()});
     } else {
       putOnStack(room, { kind: 'playerDamage', playerId: player.id, sourceName: player.name, targetId: monster.id, amount: effect.amount, monsterName: monster.name });
@@ -2660,7 +2752,7 @@ function resolveEffect(room) {
     const monster = topMonster(room, combat) || game.activeMonsters.find((item) => item.id === effect.targetId);
     const player = room.players.find((item) => item.id === effect.playerId);
     if (!player || player.dead) return;
-    const dealt=applyPlayerDamage(room, player, effect.amount, `получает урон от «${monster?.name || effect.monsterName || 'монстра'}»`,true);
+    const dealt=combat?.roll===1 && has(player,'dead_weight') ? 0 : applyPlayerDamage(room, player, effect.amount, `получает урон от «${monster?.name || effect.monsterName || 'монстра'}»`,true);
     if(dealt && monster && !combat?.duel) resolveMonsterDamageTrigger(room,monster,player,dealt);
     if (!player.dead && !player.deathPending && game.combat) putOnStack(room,{kind:'attackRoll',playerId:player.id,sourceName:player.name,roll:die()});
   } else if (effect.kind === 'playerDeath') {
@@ -2679,7 +2771,8 @@ function resolveEffect(room) {
     }
   } else if (effect.kind === 'character') {
     const player = room.players.find((item) => item.id === effect.playerId);
-    if (player) { player.extraLoot += 1; addLog(room, `${player.name} активирует персонажа и получает дополнительную добычу.`); }
+    if(player && effect.clearShop) openChoice(room,player,'clearShop',[...game.shop]);
+    else if (player) { player.extraLoot += 1; addLog(room, `${player.name} активирует персонажа и получает дополнительную добычу.`); }
   } else if (effect.kind === 'item') {
     const player = room.players.find((item) => item.id === effect.playerId);
     const item = player?.treasures.concat(game.itemRooms).find((card) => card.id === effect.itemId);
@@ -2744,6 +2837,7 @@ function serializeRoom(room, viewerId) {
       choice:game.choice ? {playerId:game.choice.playerId,kind:game.choice.kind,
         ...(game.choice.playerId===viewerId ? {
           cards:game.choice.cards.map(publicCard),
+          rolls:game.choice.deck?.rolls && ['classic','eventTarget'].includes(game.choice.kind)?game.choice.deck.rolls:undefined,
           badge:game.choice.kind==='patch'?game.choice.deck:undefined,
           firstTarget:game.choice.kind==='eventTarget'?game.choice.deck.first?.id:undefined,
           targets:game.choice.kind==='eventTarget'?game.choice.deck.targets.map(t=>t.id):undefined,
@@ -2989,8 +3083,10 @@ function applyAction(room, player, body) {
         }
       } else if (body.type === 'activateCharacter') {
         if (!game || !hasPriority || !player.characterCharged || player.dead) throw new Error('Персонаж сейчас не может быть активирован');
+        const clearShop=payload.mode==='clearShop';
+        if(clearShop && (slug(player.character)!=='the_capricious' || !game.shop.length)) throw new Error('Нельзя сбросить товар');
         player.characterCharged = false;
-        putOnStack(room, { kind: 'character', playerId: player.id, sourceName: player.name });
+        putOnStack(room, { kind: 'character', clearShop, playerId: player.id, sourceName: player.name });
       } else if (body.type === 'activateItem') {
         if (!game || !hasPriority || player.dead) throw new Error('Предмет сейчас нельзя активировать');
         validateTarget(room, payload.target);

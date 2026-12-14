@@ -95,7 +95,7 @@ for(const card of base.filter(c=>c.category==='loot')) assert.notEqual(lootRule(
     const room={players,revision:0,expansions,hostId:'0'};
     applyAction(room,players[0],{type:'start'});
     const game=room.game;
-    if(game.choice){
+    if(game.choice?.kind==='eden'){
       const owner=players[game.priorityPlayerIndex];
       const other=players.find(p=>p!==owner);
       assert.equal(game.choice.kind,'eden');
@@ -105,6 +105,13 @@ for(const card of base.filter(c=>c.category==='loot')) assert.notEqual(lootRule(
       applyAction(room,owner,{type:'choose',payload:{index:1}});
       assert.equal(owner.startingItem.id,cards[1].id);
       assert.deepEqual(game.treasureDeck.slice(-2),[cards[0],cards[2]]);
+    }
+    if(game.choice?.kind==='glitch'){
+      const owner=players[game.priorityPlayerIndex];
+      assert.equal(key(owner.character),'the_capricious');
+      assert.deepEqual(game.choice.cards,game.shop);
+      applyAction(room,owner,{type:'choose',payload:{index:0}});
+      assert.equal(key(owner.startingItem),key(game.shop[0]));
     }
     assert.equal(new Set(players.map(p=>key(p.character))).size,4);
     for(const p of players){

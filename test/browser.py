@@ -41,12 +41,24 @@ with sync_playwright() as pw:
     for tab in (a, b):
         assert tab.locator(".player-row .soul-pips > i.pip:visible").count() == 12
         assert tab.locator(".bonus-panel .card").count()==3
-    for tab in (a,b):
-        if tab.locator('[data-action=choose]:enabled').count():
-            assert tab.locator('[data-action=choose]:enabled').count()==3
-            pick=tab.locator('.choose .card').evaluate_all("cards=>cards.findIndex(c=>JSON.parse(decodeURIComponent(c.dataset.card)).key!=='restock')")
-            tab.locator('[data-action=choose]:enabled').nth(pick).click()
+    # Eden chooses before the active player's opening effects (Glitch, Restock).
+    for _ in range(8):
+        if a.locator('[data-action=passPriority]:enabled').count():
             break
+        for tab in (a,b):
+            buttons=tab.locator('[data-action=choose]:enabled')
+            if not buttons.count():
+                continue
+            old=tab.locator('.choose').element_handle()
+            skip=tab.locator('[data-action=choose][data-index="-1"]:enabled')
+            if skip.count():
+                skip.first.click()
+            else:
+                buttons.first.click()
+            old.wait_for_element_state('hidden')
+            break
+        else:
+            a.wait_for_timeout(250)
     a.click('[data-action=passPriority]')
     b.click('[data-action=passPriority]')
     a.wait_for_selector('[data-action=endTurn]:enabled')
