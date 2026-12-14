@@ -1116,12 +1116,13 @@ function setupGame(room) {
 
 function refill(room) {
   const game = room.game;
+  if(game.winner) return;
   while (game.shop.length < game.shopSlots) {
     const card = drawTreasureCard(room);
     if (!card) break;
     if (card) game.shop.push({ ...card, itemKind: itemKind(card), charged: true });
   }
-  while (!game.choice && game.activeMonsters.length < game.monsterSlots) {
+  while (!game.winner && !game.choice && game.activeMonsters.length < game.monsterSlots) {
     const card = drawMonsterCard(room);
     if (card) game.activeMonsters.push(card);
     else break;
@@ -1364,7 +1365,8 @@ function drawMonsterCard(room, attack = false) {
     if (!card) break;
     if (!isMonsterEvent(card)) return {...card, ...cardStats(card)};
     resolveMonsterEvent(room,card);
-    if (attack || game.choice) break;
+    // Events can fill the vacant slots directly, including both bosses in Boss Rush.
+    if (attack || game.choice || game.winner || game.activeMonsters.length>=game.monsterSlots) break;
   }
   return null;
 }
@@ -2438,6 +2440,7 @@ function resolveMonsterDeath(room, monster, killingRoll=null) {
   else if(slug(monster)==='delirium' && original) game.monsterDeck.splice(6,0,original);
   else if(slug(monster)==='rag_man' && original && [1,6].includes(roll())) game.monsterDeck.unshift(original);
   else if (!monster.souls && original) game.monsterDiscard.push(original);
+  if(game.winner) {addLog(room,player.name+' побеждает «'+monster.name+'» и получает четвёртую душу.','good');return;}
   resolveMonsterDeathEffect(room, monster, player);
   for(const stone of stones) if(game.activeMonsters.includes(stone)) resolveMonsterDeath(room,stone);
   refill(room);

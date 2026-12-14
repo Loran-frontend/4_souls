@@ -387,3 +387,16 @@ for(const split of [true,false]) {
   assert.deepEqual(view().stack,[]);
   assert.throws(()=>act('endTurn'),/завершена/);
 }
+{
+  const {a,g,roll,resolve,monster}=battle('gemini',1);
+  a.souls=3;
+  monster.souls=1;
+  g.monsterSlots=2;
+  g.activeMonsters.push({...get('b2-fly'),hp:1,maxHp:1,evasion:2,attack:1,souls:0,reward:1});
+  const rush=get('fsp2-boss_rush');
+  g.monsterDeck=[rush,get('b2-war'),get('b2-famine'),get('b2-spider')];
+  roll(6);resolve();
+  assert.equal(g.winner,a);
+  assert.equal(g.monsterDeck[0],rush);
+  assert.equal(g.activeMonsters.length,1);
+}

@@ -306,7 +306,7 @@ function tableFeedback() {
     const deltas=[];
     for(const [key,icon] of [['hp','♥'],['coins','¢'],['souls','души'],['attack','⚔']]) {
       const diff=p[key]-prior[key];
-      if(diff) deltas.push((diff>0?'+':'')+diff+' '+icon);
+      if(diff) deltas.push((diff>0?'+':'')+diff+' '+(key==='souls' && Math.abs(diff)===1?'душа':icon));
     }
     const row=Array.from(app.querySelectorAll('.player-row')).find(el=>el.dataset.player===p.id);
     if(p.souls>prior.souls) row?.querySelectorAll('.pip.filled').forEach((pip,i)=>{
