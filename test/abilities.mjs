@@ -400,3 +400,42 @@ for(const split of [true,false]) {
   assert.equal(g.monsterDeck[0],rush);
   assert.equal(g.activeMonsters.length,1);
 }
+{
+  const {a,b,g,act,resolve,view}=setup('b2-mr_boom');
+  assert.equal(view().bonusSouls.length,0);
+  assert.throws(()=>act('toggleBonus'));
+  g.bonusSouls=['greed','gluttony','guppy'].map(k=>({...get('b2-soul_of_'+k),counters:0}));
+  a.coins=25;
+  b.hand.push(...g.lootDeck.splice(0,10-b.hand.length));
+  a.treasures.push(get('b2-guppys_head'),get('b2-the_dead_cat'));
+  act('activateCharacter');resolve();
+  assert.equal(a.souls,2);
+  assert.equal(b.souls,1);
+  assert.equal(view().bonusSouls.length,0);
+}
+{
+  const {a,b,g,act,resolve}=setup('b2-mr_boom');
+  g.bonusSouls=['envy','sloth'].map(k=>({...get('r-soul_of_'+k),counters:0}));
+  a.souls=3;
+  a.treasures.push(...g.treasureDeck.splice(0,3));
+  act('activateCharacter');resolve();
+  assert.equal(b.souls,2);
+  assert.equal(a.souls,3);
+}
+{
+  const {a,g,roll,resolve,monster}=battle('fly',1);
+  g.bonusSouls=['lust','pride'].map(k=>({...get('r-soul_of_'+k),counters:5}));
+  monster.treasures=1;
+  roll(6);resolve();
+  assert.equal(a.souls,2);
+  assert.ok(g.bonusSouls.every(c=>c.claimed && c.counters===6));
+}
+{
+  const {a,g,act,resolve}=setup('b2-mr_boom');
+  a.hp=1;
+  g.bonusSouls=[{...get('r-soul_of_wrath'),counters:5}];
+  g.monsterDeck.unshift(get('b2-troll_bombs'));
+  act('attack',{target:'deck'});resolve();resolve();
+  if(g.choice) act('choose',{index:0});
+  assert.equal(a.souls,1);
+}

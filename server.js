@@ -17,10 +17,10 @@ let cardOcr = {};
 try { cardOcr = JSON.parse(fs.readFileSync(OCR_PATH, 'utf8')).cards || {}; } catch { cardOcr = {}; }
 
 const expansionLabels = {
-  'Base Game V2': { label: 'Базовая игра', note: 'обязательное ядро' },
+  'Base Game V2': { label: 'Base Game V2', note: 'обязательное ядро' },
   'Requiem': { label: 'Requiem', note: 'новые персонажи и комнаты' },
-  'Four Souls+ V2': { label: 'Four Souls+', note: 'дополнительные карты' },
-  'Gold Box V2': { label: 'Gold Box', note: 'золотой набор' },
+  'Four Souls+ V2': { label: 'Four Souls+ V2', note: 'дополнительные карты' },
+  'Gold Box V2': { label: 'Gold Box V2', note: 'золотой набор' },
   'Summer of Isaac': { label: 'Summer of Isaac', note: 'Edmund и Alt Art' },
   'Anniversary': { label: 'Anniversary', note: '10-летие' },
   'Promos': { label: 'Promos', note: 'промо-карты' },
@@ -85,13 +85,11 @@ const code = card => card?.ocrKey?.split(' - ').at(-1).replace(/\.jpg$/i, '') ||
 for (const card of allCards) {
   if (card.category === 'monsters' && !monsterData[code(card)]) throw new Error('Нет характеристик: ' + card.name);
 }
+const preferredSets=['Four Souls+ V2','Requiem','Base Game V2','Gold Box V2'];
+const setRank=id=>preferredSets.includes(id)?preferredSets.indexOf(id):preferredSets.length;
 const availableSets = [...new Set(allCards.map((card) => card.set))]
   .filter((set) => set === 'Base Game V2' || allCards.filter((card) => card.set === set).length >= 20)
-  .sort((a, b) => {
-  if (a === 'Base Game V2') return -1;
-  if (b === 'Base Game V2') return 1;
-  return a.localeCompare(b);
-  });
+  .sort((a,b)=>setRank(a)-setRank(b) || a.localeCompare(b));
 
 function cardsForSets(sets, category) {
   return allCards.filter((card) => sets.includes(card.set) && (!category || card.category === category));
@@ -296,9 +294,49 @@ function addHealth(player,n) {
   player.maxHp+=n;
   player.hp+=n;
 }
+function countBonus(room,key) {
+  const card=room.game.bonusSouls?.find(t=>slug(t)==='soul_of_'+key);
+  if(card && !card.claimed) card.counters++;
+}
+
+function claimBonus(room,card,p) {
+  if(card.claimed || room.game.winner) return;
+  card.claimed=true;
+  addLog(room,p.name+' получает «'+card.name+'».','good');
+  gainSoul(room,p);
+}
+
+function checkBonuses(room) {
+  const g=room.game;
+  if(!g?.bonusSouls?.length || g.winner || g.choice) return;
+  const players=room.players.slice(g.activePlayerIndex).concat(room.players.slice(0,g.activePlayerIndex));
+  for(const card of g.bonusSouls) {
+    if(card.claimed || g.winner) continue;
+    const k=slug(card);
+    let winner;
+    if(k==='soul_of_greed') winner=players.find(p=>p.coins>=25);
+    if(k==='soul_of_gluttony') winner=players.find(p=>p.hand.length>=10);
+    if(k==='soul_of_guppy') winner=players.find(p=>p.treasures.filter(t=>slug(t).startsWith('guppys_')||slug(t)==='the_dead_cat').length>=2);
+    if(['soul_of_lust','soul_of_wrath','soul_of_pride'].includes(k) && card.counters>=6) winner=players[0];
+    if(k==='soul_of_envy'||k==='soul_of_sloth') {
+      const envy=k==='soul_of_envy';
+      const count=p=>envy?p.souls:p.treasures.length;
+      const values=players.map(count);
+      if(Math.max(...values)<(envy?3:4)) continue;
+      const candidates=players.filter(p=>count(p)===Math.min(...values));
+      if(candidates.length>1) return pickTarget(room,players[0],k,candidates,{bonus:card});
+      winner=candidates[0];
+    }
+    if(winner) claimBonus(room,card,winner);
+  }
+}
+
 function grantTreasure(room,player) {
   const item=drawTreasureCard(room);
-  if (item) player.treasures.push({...item,itemKind:itemKind(item),charged:true});
+  if(item) {
+    player.treasures.push({...item,itemKind:itemKind(item),charged:true});
+    countBonus(room,'pride');
+  }
 }
 function bindTarget(room, player, card, supplied) {
   const game=room.game;
@@ -697,6 +735,7 @@ function answerChoice(room,player,index) {
   if(c.kind==='eventTarget') {
     const {targets,k}=c.deck;
     const victim=targets[index];
+    if(c.deck.bonus) claimBonus(room,c.deck.bonus,victim);
     if(k==='pestilence') {
       // Select both points before resolving damage. Assigning both to the same
       // target produces one damage event, including for prevention effects.
@@ -1041,6 +1080,7 @@ function setupGame(room) {
   const monsters = shuffle(cardsForSets(sets, 'monsters'));
   const roomsDeck = shuffle(cardsForSets(sets, 'rooms'));
   room.game = {
+    bonusSouls:room.bonusEnabled?shuffle(cardsForSets(sets,'souls')).slice(0,3).map(t=>({...t,counters:0})):[],
     phase: 'starting',
     turn: 1,
     activePlayerIndex: 0,
@@ -1170,10 +1210,7 @@ function resolveMonsterEvent(room, card, copy=false) {
     return;
   }
   const roll = () => game.lastRoll = 1 + Math.floor(Math.random()*6);
-  const gain = () => {
-    const item = drawTreasureCard(room);
-    if (item) current.treasures.push({...item, itemKind:itemKind(item), charged:true});
-  };
+  const gain=()=>grantTreasure(room,current);
   const k=slug(card);
   if(['angel_room','spiked_chest','holy_chest','trap_door','i_am_error'].includes(k)) {
     const n=roll();
@@ -1927,8 +1964,7 @@ function resolveLootEffect(room, player, card, target = null, modifiedAmount) {
     else if (roll <= 3) player.hand.splice(0, Math.min(2, player.hand.length)).forEach((loot) => game.lootDiscard.push(loot));
     else if (roll <= 5) grantCoins(player,7);
     else {
-      const treasure = drawTreasureCard(room);
-      if (treasure) player.treasures.push({ ...treasure, itemKind: itemKind(treasure) || 'passive', charged: true });
+      grantTreasure(room,player);
     }
     addLog(room, `${player.name} бросает кубик для «${card.name}»: ${roll}.`, roll === 1 ? 'bad' : 'good');
   } else if (rule.kind === 'chest') {
@@ -1951,8 +1987,7 @@ function resolveLootEffect(room, player, card, target = null, modifiedAmount) {
     else if (roll === 4) player.coins = Math.max(0, player.coins - 4);
     else if (roll === 5) grantCoins(player,5);
     else if (game.treasureDeck.length || game.treasureDiscard.length) {
-      const treasure = drawTreasureCard(room);
-      player.treasures.push({ ...treasure, itemKind: itemKind(treasure) || 'passive', charged: true });
+      grantTreasure(room,player);
     }
     addLog(room, `${player.name} бросает кубик для «${card.name}»: ${roll}.`, roll === 2 || roll === 4 ? 'bad' : 'good');
   } else if (rule.kind === 'blank-rune') {
@@ -2122,6 +2157,7 @@ function beginTurn(room) {
 function advanceEnd(room) {
   const g=room.game;
   resumeDecisions(room);
+  checkBonuses(room);
   if(g.stack.length || g.choice || g.winner) return;
   if(g.activeMonsters.length<g.monsterSlots) refill(room);
   if(g.stack.length || g.choice || g.winner) return;
@@ -2271,6 +2307,7 @@ function resolvePlayerDeath(room, player) {
     return;
   }
   player.dead = true;
+  countBonus(room,'wrath');
   player.deathPending = false;
   player.diedThisTurn = true;
   if (player.curses.length) {
@@ -2413,6 +2450,7 @@ function resolveMonsterDeath(room, monster, killingRoll=null) {
   if (index < 0 || game.winner) return;
   if (monster.covered) game.activeMonsters[index] = monster.covered;
   else game.activeMonsters.splice(index,1);
+  countBonus(room,'lust');
   if (killedInCombat) game.combat = null;
   const roll = () => game.lastRoll = 1 + Math.floor(Math.random()*6);
   const multiplier=(slug(game.activeRoom)==='blessing_of_the_sack'?2:1)*(slug(monster)==='dinga' && killingRoll===6?2:1);
@@ -2430,8 +2468,7 @@ function resolveMonsterDeath(room, monster, killingRoll=null) {
     afterChoice(room,()=>eventDiscard(room,p,1));
   }
   for (let index = 0; index < multiplier*(monster.treasures || 0); index += 1) {
-    const treasure = drawTreasureCard(room);
-    if (treasure) player.treasures.push({ ...treasure, itemKind: itemKind(treasure) || 'passive', charged: true });
+    grantTreasure(room,player);
   }
   game.monsterKilledThisTurn = true;
   const original = allCards.find(card => card.id === monster.id);
@@ -2684,7 +2721,7 @@ function serializeRoom(room, viewerId) {
   return {
     id: room.id,
     name: room.name,
-    hostId: room.hostId, revision:room.revision,
+    bonusEnabled:!!room.bonusEnabled, hostId: room.hostId, revision:room.revision,
     status: game ? (game.winner ? 'finished' : 'playing') : 'lobby',
     maxPlayers: room.maxPlayers,
     expansions: room.expansions,
@@ -2703,6 +2740,7 @@ function serializeRoom(room, viewerId) {
       attackMade: player.attackMade, attacksMade: player.attacksMade || 0, extraAttacks: player.extraAttacks || 0, purchaseMade: player.purchaseMade, canPurchase:canPurchase(player), unlimitedAttacks:bumLevel(player)>=25, dead: Boolean(player.dead), deathPending: Boolean(player.deathPending)
     })),
     game: game ? {
+      bonusSouls:game.bonusSouls.filter(t=>!t.claimed).map(publicCard),
       choice:game.choice ? {playerId:game.choice.playerId,kind:game.choice.kind,
         ...(game.choice.playerId===viewerId ? {
           cards:game.choice.cards.map(publicCard),
@@ -2916,7 +2954,10 @@ function applyAction(room, player, body) {
       if (body.type==='choose') {
         answerChoice(room,player,payload.index);
       } else if (game?.choice) throw new Error('Ожидаем решения игрока');
-      else if (body.type === 'transferHost') {
+      else if(body.type==='toggleBonus') {
+        if(game || room.hostId!==player.id) throw new Error('Только хост в лобби');
+        room.bonusEnabled=!room.bonusEnabled;
+      } else if (body.type === 'transferHost') {
         const next = room.players.find(p => p.id === payload.id && !p.bot && p.connected);
         if (!next || room.hostId !== player.id) throw new Error('Передача недоступна');
         room.hostId = next.id;
@@ -3031,6 +3072,7 @@ function applyAction(room, player, body) {
         putOnStack(room,{kind:'endDeclaration',playerId:player.id,sourceName:player.name});
       } else throw new Error('Неизвестное действие');
       if(room.game && ['choose','start','playLoot'].includes(body.type)) syncBonuses(room);
+      if(room.game && body.type!=='passPriority') checkBonuses(room);
       if(room.game?.winner) finishGame(room,room.game.winner);
       else if(room.game) resumeDecisions(room);
       validateRoomState(room);

@@ -264,3 +264,8 @@ em {font-style:normal;color:var(--hot)}
 .counter.badge-list {top:38px}
 .ability-list [data-sacrifice][aria-pressed=true],.ability-list [data-confirm]:enabled {border-color:#ff907e;background:#512f35;color:#ffd2c9}
 .visible-deck>button {width:100%;margin-top:5px}
+.bonus-option {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0;padding:14px 0;border-block:1px solid var(--edge)}
+.bonus-option small {display:block;margin-top:5px;color:var(--muted)}
+.bonus-option [aria-pressed=true] {background:var(--mint);color:#171725}
+.bonus-panel .slot {text-align:center;color:#ffd899}
+.bonus-panel progress {width:65%;height:8px;accent-color:#ffc862}

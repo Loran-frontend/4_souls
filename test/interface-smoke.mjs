@@ -10,8 +10,8 @@ const css = await read('public/styles.css');
 const app = await read('public/app.js');
 
 assert.match(html, /name="viewport"/);
-assert.match(html, /styles\.css\?v=20261214-3/);
-assert.match(html, /app\.js\?v=20261214-3/);
+assert.match(html, /styles\.css\?v=20261214-4/);
+assert.match(html, /app\.js\?v=20261214-4/);
 assert.match(app, /class="landing-grid"/);
 assert.match(app, /<section class="landing-copy">[\s\S]*?<\/section>\s*<form class="create-card"/);
 assert.match(app, /id="create-form"/);
@@ -29,7 +29,7 @@ await withTestServer(async (baseUrl) => {
   const config = await configResponse.json();
   assert.ok(config.expansions.length >= 2, 'config should expose the base set and at least one usable expansion');
   assert.ok(config.expansions.every((item) => item.id === 'Base Game V2' || item.cardCount >= 20), 'small/empty expansions must stay hidden');
-  assert.equal(config.expansions[0].id, 'Base Game V2');
+  assert.deepEqual(config.expansions.slice(0,4).map(s=>s.id),['Four Souls+ V2','Requiem','Base Game V2','Gold Box V2']);
 
   const counts = Object.fromEntries(config.expansions.map(set => [set.id, set.cardCount]));
   assert.deepEqual(counts, {
@@ -47,7 +47,7 @@ await withTestServer(async (baseUrl) => {
     body:JSON.stringify({expansions:[...all, 'Requiem', 'Tapeworm', 'Requiem Warp Zone']})
   });
   assert.equal(full.status,201);
-  assert.deepEqual((await full.json()).room.expansions,all);
+  assert.deepEqual((await full.json()).room.expansions,['Base Game V2',...all.filter(id=>id!=='Base Game V2')]);
 
   const roomResponse = await fetch(`${baseUrl}/api/rooms`, {
     method: 'POST',

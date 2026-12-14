@@ -18,12 +18,15 @@ with sync_playwright() as pw:
     assert a.inner_text('#selected-count') == 'Выбрано карт · 287'
     choices = a.locator('input[name="expansions"]:enabled')
     assert choices.count() == 8
+    assert a.locator('input[name=expansions]').evaluate_all('xs=>xs.slice(0,4).map(x=>x.value)') == ['Four Souls+ V2','Requiem','Base Game V2','Gold Box V2']
     for option in choices.all():
         option.evaluate('input => input.click()')
     assert a.inner_text('#selected-count') == 'Выбрано карт · 851'
     a.fill('#player-name','Alice')
     a.select_option('#max-players','4')
     a.click('#create-form button[type=submit]')
+    a.click('[data-action=toggleBonus]')
+    a.wait_for_selector('[data-action=toggleBonus][aria-pressed=true]')
     a.click('[data-action=addBot]')
     a.wait_for_selector('[data-action=removeBot]')
     code = a.evaluate("localStorage.getItem('basement-room-id')")
@@ -37,6 +40,7 @@ with sync_playwright() as pw:
     b.wait_for_selector('.game-grid')
     for tab in (a, b):
         assert tab.locator(".player-row .soul-pips > i.pip:visible").count() == 12
+        assert tab.locator(".bonus-panel .card").count()==3
     for tab in (a,b):
         if tab.locator('[data-action=choose]:enabled').count():
             assert tab.locator('[data-action=choose]:enabled').count()==3
