@@ -421,13 +421,13 @@ function tableView(canAct) {
   return `<section class="panel table-section shop-section"><h2>Магазин <small>${!me.canPurchase ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="${game.topTreasure?'visible-deck':'card-empty'}">${game.topTreasure?cardView(game.topTreasure):'<span>?</span>'}<button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${me.unlimitedAttacks?'∞':1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && !game.deckAttacks && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'attack' : '', canAttack && !game.deckAttacks && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${!game.forcedMonster && (canAttack || canAct && game.goldKey) ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${itemRoomsView(game)}${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
 }
 
-function targetChips(targets) {
+function targetChips(targets,firstId) {
   return `<div class="target-chips">${targets.map((p,i)=>{
     const card=p.character||p;
     const label=isMe(p)?p.name+' · вы':p.name;
     return `<button class="js-action target-chip" data-action="choose" data-index="${i}">
       ${card.asset?`<img alt="" src="${escapeHtml(card.asset)}">`:''}
-      <span>${escapeHtml(label)}<small>♥ ${p.hp} · ⚔ ${p.attack}${p.coins!=null?' · '+p.coins+'¢':''}</small></span></button>`;
+      <span>${escapeHtml(label)}${firstId===p.id?'<small>✓ 1 урон выбран</small>':''}<small>♥ ${p.hp} · ⚔ ${p.attack}${p.coins!=null?' · '+p.coins+'¢':''}</small></span></button>`;
   }).join('')}</div>`;
 }
 const normalizeSearch=value=>value.trim().toLocaleLowerCase('ru').replaceAll('ё','е');
@@ -458,7 +458,7 @@ function choicePanel(choice) {
     <div class="seat-tools"><button class="btn js-action" data-action="choose" data-index="0">Оставить 1</button>
     <button class="btn btn-primary js-action" data-action="choose" data-index="1">Изменить на 6</button></div></section>`;
   if(choice.kind==='eventTarget') {
-    const title={pride:'Гордыня · кто сбросит две карты?',greedling:'Кто потеряет 7¢?',dank_globin:'Кто сбросит две карты?',
+    const title={pestilence:choice.firstTarget?'Мор · 2 из 2. Можно выбрать ту же цель':'Мор · распределите 2 урона. Выберите первую цель',pride:'Гордыня · кто сбросит две карты?',greedling:'Кто потеряет 7¢?',dank_globin:'Кто сбросит две карты?',
       moms_eye:'Чью руку посмотреть?',wizoob:'Кто потеряет душу?',the_lamb:'У кого забрать душу?',
       satan:'Сатана · выберите игрока, который погибнет',ring_of_flies:'У кого взять случайную карту?',lust_for_blood:'Жажда крови · выберите соперника для поединка',greed_event:'Алчность · кто потеряет монеты?',soulRecipient:'Кому передать душу?',
       wrathVote:'Гнев · проголосуйте за другого игрока',wrathWinner:'Кто получит право украсть душу?',wrathTake:'У кого забрать душу?',
@@ -467,7 +467,7 @@ function choicePanel(choice) {
       tnt_barrel:'Бочка · выберите игрока или монстра',double_treasure:'С кем поделиться сокровищем?',betrayal:'Предательство · выберите соперника',golden_troll_bomb:'Кто получит 2 урона?'};
     return `<section class="panel choose"><div class="panel-label">${title[choice.event]}</div>
       ${['moms_eye','the_lamb'].includes(choice.event)?'<button class="btn js-action" data-action="choose" data-index="-1">Пропустить</button>':''}
-      ${targetChips(choice.targets.map(t=>room.players.find(p=>p.id===t)||room.game.activeMonsters.find(m=>m.id===t)))}</section>`;
+      ${targetChips(choice.targets.map(t=>room.players.find(p=>p.id===t)||room.game.activeMonsters.find(m=>m.id===t)),choice.firstTarget)}</section>`;
   }
   if(choice.kind==='curse') return `<section class="panel choose"><div class="panel-label">Кому передать проклятие?</div>
     <div class="curse-picker">${cardView(choice.cards[0])}${targetChips(room.players)}</div></section>`;

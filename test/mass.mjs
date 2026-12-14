@@ -15,6 +15,7 @@ for (let size = 1; size <= 4; size++) {
       const player = players[game.priorityPlayerIndex];
       applyAction(room, player, botMove(room, player));
     }
+    assert.ok(!game.choice && !game.combat && !game.stack.length && !game.decisions?.length, 'Unresolved effects after victory');
     assert.ok(game.winner?.souls >= 4, 'Game stalled: '+JSON.stringify(game.log.slice(0,4)));
   }
   console.log(size, 'players: 250 wins');

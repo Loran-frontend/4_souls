@@ -542,7 +542,7 @@ function pickTarget(room,player,k,targets,extra={}) {
   openChoice(room,player,'eventTarget',targets.map(t=>t.character||t),{targets,k,...extra});
 }
 function openChoice(room,player,kind,cards,deck) {
-  if(!cards.length) return;
+  if(room.game.winner || !cards.length) return;
   const game=room.game;
   game.choice={kind,cards,deck,playerId:player.id,order:[]};
   game.priorityPlayerIndex=playerIndex(room,player.id);
@@ -697,6 +697,17 @@ function answerChoice(room,player,index) {
   if(c.kind==='eventTarget') {
     const {targets,k}=c.deck;
     const victim=targets[index];
+    if(k==='pestilence') {
+      // Select both points before resolving damage. Assigning both to the same
+      // target produces one damage event, including for prevention effects.
+      const first=c.deck.first;
+      if(!first) return pickTarget(room,player,k,targets,{first:victim});
+      for(const t of new Set([first,victim])) {
+        const amount=first===victim?2:1;
+        if(room.players.includes(t)) applyPlayerDamage(room,t,amount);
+        else if(g.activeMonsters.includes(t)) damageMonster(room,t,amount,'Мор');
+      }
+    }
     if(k==='lust_for_blood') {
       (g.duelTargets??=[]).push(victim.id);
       (g.duels??=[]).push(victim.id);
@@ -1479,9 +1490,18 @@ function gainSoul(room,p,amount=1) {
   }
   awardSoul(room,p,amount);
 }
+function finishGame(room,winner) {
+  const g=room.game;
+  g.winner??=winner;
+  g.combat=g.choice=g.pendingAmbush=null;
+  g.decisions=[];
+  g.endTurnRequested=false;
+  clearStack(room);
+}
 function awardSoul(room,p,amount) {
+  if(room.game.winner) return;
   p.souls+=amount;
-  if(p.souls>=4) {room.game.winner=p;room.game.choice=null;clearStack(room);}
+  if(p.souls>=4) finishGame(room,p);
 }
 function consumeItem(room,p,t) {
   if(!t || t.eternal || p.protectedItems || !p.treasures.includes(t)) return false;
@@ -2277,6 +2297,7 @@ function resolvePlayerDeath(room, player) {
 }
 
 function payLootPenalty(room,player) {
+  if(room.game.winner) return;
   if(!has(player,'rib_of_greed')) {
     if(player.hand.length>1) return openChoice(room,player,'penalty',[...player.hand]);
     const shadow=room.players.find(p=>p!==player && has(p,'shadow'));
@@ -2310,6 +2331,11 @@ function resolveMonsterDeathEffect(room, monster, player) {
   const game = room.game;
   const text = cardText(monster).toLowerCase().replace(/ё/g, '');
   const key = code(monster);
+  if(slug(monster)==='pestilence') {
+    const targets=game.activeMonsters.concat(room.players.filter(p=>!p.dead && !p.deathPending));
+    afterChoice(room,()=>pickTarget(room,player,'pestilence',targets.filter(t=>game.activeMonsters.includes(t)||room.players.includes(t))));
+    return;
+  }
   if(key==='b2-famine') player.skipTurns=(player.skipTurns||0)+1;
   if(key==='b2-wrath') {
     const n=die()>3?2:1;
@@ -2423,7 +2449,7 @@ function resolveMonsterDeath(room, monster, killingRoll=null) {
     putOnStack(room, { kind: 'attackDeclaration', playerId: player.id, sourceName: player.name, target: 'deck', targetName: 'дополнительная атака колоды монстров' });
     addLog(room, `«${monster.name}»: бросок 6 требует дополнительной атаки колоды монстров.`, 'system');
   }
-  if (player.souls >= 4) { game.winner = player; game.choice=null; clearStack(room); }
+  if (player.souls >= 4) finishGame(room,player);
 }
 
 function monsterRollEffects(room,p,target,n) {
@@ -2678,6 +2704,7 @@ function serializeRoom(room, viewerId) {
         ...(game.choice.playerId===viewerId ? {
           cards:game.choice.cards.map(publicCard),
           badge:game.choice.kind==='patch'?game.choice.deck:undefined,
+          firstTarget:game.choice.kind==='eventTarget'?game.choice.deck.first?.id:undefined,
           targets:game.choice.kind==='eventTarget'?game.choice.deck.targets.map(t=>t.id):undefined,
           event:game.choice.kind==='eventTarget'?game.choice.deck.k:undefined,
           selected:game.choice.order.map(publicCard),
@@ -3001,7 +3028,8 @@ function applyAction(room, player, body) {
         putOnStack(room,{kind:'endDeclaration',playerId:player.id,sourceName:player.name});
       } else throw new Error('Неизвестное действие');
       if(room.game && ['choose','start','playLoot'].includes(body.type)) syncBonuses(room);
-      if(room.game) resumeDecisions(room);
+      if(room.game?.winner) finishGame(room,room.game.winner);
+      else if(room.game) resumeDecisions(room);
       validateRoomState(room);
       room.revision++;
 }
@@ -3010,6 +3038,12 @@ function botMove(room, player) {
   const game = room.game;
   if (game.choice) {
     const c=game.choice;
+    if(c.kind==='eventTarget' && c.deck.k==='pestilence') {
+      const targets=c.deck.targets;
+      const best=targets.find(t=>t!==player && t.hp===1 && t!==c.deck.first)
+        ||targets.find(t=>t!==player)||player;
+      return {type:'choose',payload:{index:targets.indexOf(best)}};
+    }
     if(c.kind==='lostCoin') return {type:'choose',payload:{index:Number(activePlayer(room)===player)}};
     if(['restock','coverSlot','spider','swapMine','razor'].includes(c.kind)) return {type:'choose',payload:{index:-1}};
     if(c.kind==='heart') return {type:'choose',payload:{index:1}};

@@ -360,3 +360,30 @@ function battle(key, hp=3) {
   assert.equal(g.monsterDeck[5].id,monster.id);
   assert.ok(!g.monsterDiscard.some(t=>t.id===monster.id));
 }
+for(const split of [true,false]) {
+  const {a,b,roll,resolve,choose,view}=battle('pestilence',1);
+  a.hp=a.maxHp=b.hp=b.maxHp=3;
+  roll(6);resolve();
+  assert.equal(view().choice.event,'pestilence');
+  choose(1);
+  assert.equal(view().choice.firstTarget,b.id);
+  assert.equal(view(b).choice.firstTarget,undefined);
+  assert.equal(b.hp,3);
+  assert.throws(()=>choose(2));
+  choose(split?0:1);
+  assert.equal(b.hp,split?2:1);
+  assert.equal(a.hp,split?2:3);
+}
+{
+  const {a,g,act,resolve,view}=setup('b2-the_chest');
+  a.souls=3;
+  a.hp=1;
+  g.monsterDeck.unshift(get('b2-troll_bombs'));
+  act('attack',{target:'deck'});
+  resolve();resolve();
+  assert.equal(view().winner.id,a.id);
+  assert.equal(view().choice,null);
+  assert.equal(view().combat,null);
+  assert.deepEqual(view().stack,[]);
+  assert.throws(()=>act('endTurn'),/завершена/);
+}
