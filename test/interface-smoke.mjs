@@ -10,8 +10,8 @@ const css = await read('public/styles.css');
 const app = await read('public/app.js');
 
 assert.match(html, /name="viewport"/);
-assert.match(html, /styles\.css\?v=20261214-5/);
-assert.match(html, /app\.js\?v=20261214-5/);
+assert.match(html, /styles\.css\?v=20261214-7/);
+assert.match(html, /app\.js\?v=20261214-7/);
 assert.match(app, /class="landing-grid"/);
 assert.match(app, /<section class="landing-copy">[\s\S]*?<\/section>\s*<form class="create-card"/);
 assert.match(app, /id="create-form"/);

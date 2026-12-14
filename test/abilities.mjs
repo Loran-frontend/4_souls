@@ -566,3 +566,35 @@ for(const [souls,power] of [[0,1],[1,2],[2,2],[3,3]]) {
   act('activateCharacter');resolve();
   assert.equal(a.attack,power);
 }
+{
+  const {a,b,g,act,resolve,use}=setup('r-sibling_rivalry');
+  const monster=g.activeMonsters[0];
+  Object.assign(monster,{hp:2,maxHp:2,reward:4,souls:1});
+  const coins=[a.coins,b.coins],hp=b.hp;
+  use('rival');resolve();
+  act('attack',{target:0});resolve();
+  for(const [p,n] of [[a,6],[b,1],[a,6]]) {
+    assert.equal(g.stack.at(-1).playerId,p.id);
+    g.stack.at(-1).roll=n;
+    resolve();resolve();
+    if(n===1) resolve();
+  }
+  assert.equal(g.combat,null);
+  assert.equal(b.hp,hp-1);
+  assert.deepEqual([a.souls,b.souls],[1,0]);
+  assert.deepEqual([a.coins,b.coins],coins.map(n=>n+4));
+}
+{
+  const {a,g,act,resolve,use,item,view}=setup('r-dead_weight');
+  g.activeMonsters[0]={...get('b2-cursed_keeper_head'),hp:2,maxHp:2,evasion:4,attack:1};
+  const coins=a.coins;
+  act('attack',{target:0});resolve();
+  g.stack.at(-1).roll=1;
+  resolve();
+  assert.equal(view().stack.at(-1).kind,'trigger');
+  assert.equal(view().stack.at(-1).run,undefined);
+  use('interrupt');resolve();
+  assert.equal(item.charged,false);
+  assert.equal(a.coins,coins);
+  assert.equal(g.stack.at(-1).kind,'combatDamage');
+}

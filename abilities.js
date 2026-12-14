@@ -19,6 +19,44 @@ export function abilities(room, player, item, key, isMonsterEvent) {
   const decks=[['loot','Добыча'],['treasure','Сокровища'],['monster','Монстры']];
   if(g.activeRoom) decks.push(['room','Комнаты']);
   switch(key) {
+    case 'library_card': add('extra','Ещё один розыгрыш добычи',tap);break;
+    case 'succubus': add('twoExtra','Два дополнительных розыгрыша',{coins:3});break;
+    case 'fruitcake': add('fruit','Бросить кубик',tap);break;
+    case 'the_butter_bean': add('bean','Бросить кубик · на 6 перезарядить',tap);break;
+    case 'crooked_penny':
+      for(const p of room.players) add('gamble','Удвоить или потерять монеты · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'lemon_mishap': add('lemon','При бросках атаки 1 и 2 повредить всех монстров',tap);break;
+    case 'dads_key':
+      for(const m of g.activeMonsters) if(m.id!==g.combat?.targetId)
+        add('cover','Накрыть верхней картой · '+m.name,{discard:1},{monsterId:m.id});
+      break;
+    case 'the_bible':
+      if(g.combat?.playerId===player.id) add('stopOwn','Отменить свою атаку',tap,{monsterId:g.combat.targetId});
+      for(const p of room.players) for(const c of p.curses)
+        add('exorcise','Уничтожить · '+c.name+' · '+p.name,tap,{playerId:p.id,itemId:c.id});
+      for(const m of g.activeMonsters) if(/-(mom|moms_heart|it_lives)\.jpg$/.test(m.ocrKey))
+        add('slay','Убить · '+m.name,tap,{monsterId:m.id});
+      break;
+    case 'plan_c':
+      if(!item.eternal && !player.protectedItems) for(const m of g.activeMonsters)
+        add('planC','Убить · '+m.name+' · в конце хода погибнут все',tap,{monsterId:m.id});
+      break;
+    case 'ouija_board': add('ouija','Открыть четыре карты монстров',tap);break;
+    case 'i_cant_believe_its_not_butter_bean':
+      for(const e of g.stack) if(['loot','item'].includes(e.kind) &&
+        (e.target?.itemId && player.treasures.some(t=>t.id===e.target.itemId) ||
+         g.stack.some(t=>t.kind==='attackRoll' && t.id===e.target?.effectId && t.playerId===player.id)))
+        add('interrupt','Отменить · '+e.card.name,tap,{effectId:e.id});
+      break;
+    case 'sibling_rivalry':
+      for(const p of room.players) if(p!==room.players[g.activePlayerIndex] && !p.dead)
+        add('rival','Совместная атака · '+p.name,tap,{playerId:p.id});
+      break;
+    case 'dead_weight':
+      for(const e of g.stack) if(e.kind==='trigger' && !e.card.eternal)
+        add('interrupt','Отменить срабатывание · '+e.card.name,tap,{effectId:e.id});
+      break;
     case 'ibs':
       if(g.combat?.playerId===player.id && !g.combat.duel) add('stopOwn','Отменить свою атаку',{discard:1},{monsterId:g.combat.targetId});
       add('threeCoins','Получить 3¢',{discard:1});

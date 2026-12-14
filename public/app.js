@@ -427,7 +427,8 @@ function tableView(canAct) {
   const canBuy = canAct && me.coins >= game.shopPrice && me.canPurchase;
   const canBuyDeck = canAct && me.coins >= game.deckPrice && me.canPurchase;
   const canAttack = canAct && (me.unlimitedAttacks || me.attacksMade < 1 + me.extraAttacks);
-  return `<section class="panel table-section shop-section"><h2>Магазин <small>${!me.canPurchase ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="${game.topTreasure?'visible-deck':'card-empty'}">${game.topTreasure?cardView(game.topTreasure):'<span>?</span>'}<button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${me.unlimitedAttacks?'∞':1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && !game.deckAttacks && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'attack' : '', canAttack && !game.deckAttacks && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${!game.forcedMonster && (canAttack || canAct && game.goldKey) ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${bonusView(game.bonusSouls)}${itemRoomsView(game)}${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
+  const duels=game.opponents?.length?`<section class="panel"><div class="panel-label">Поединки</div><div class="seat-tools">${game.opponents.map(q=>`<button class="btn js-action" data-action="duel" data-id="${escapeHtml(q.id)}" ${canAttack && !game.deckAttacks && !game.forcedMonster?'':'disabled'}>Атаковать · ${escapeHtml(q.name)} · ${q.evasion}+</button>`).join('')}</div></section>`:'';
+  return `${duels}${game.attackTax?`<div class="phase">Налог за атаку · ${game.attackTax}¢</div>`:''}<section class="panel table-section shop-section"><h2>Магазин <small>${!me.canPurchase ? 'Покупка совершена' : 'У вас '+me.coins+'¢'}</small></h2><div class="slots shop">${game.shop.map((card, index) => { card.__index = index; return `<div class="slot"><div class="slot-label">Цена · ${game.shopPrice}¢</div>${cardView(card, canBuy ? 'buy' : '', canBuy ? 'купить' : '')}</div>`; }).join('') || '<div class="card-empty">Магазин пуст</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="${game.topTreasure?'visible-deck':'card-empty'}">${game.topTreasure?cardView(game.topTreasure):'<span>?</span>'}<button class="btn btn-ghost js-action" data-action="buyDeck" ${canBuyDeck ? '' : 'disabled'}>Купить · ${game.deckPrice}¢</button></div></div></div></section><section class="panel table-section monster-section"><h2>Монстры <small>${me.attacksMade} / ${me.unlimitedAttacks?'∞':1+me.extraAttacks} атак</small></h2><div class="slots">${game.activeMonsters.map((monster, index) => { monster.__index = index; return `<div class="slot"><div class="slot-label">${monster.hp}/${monster.maxHp} ♥ · ${monster.attackable ? monster.evasion+'+' : '—'} ⚄ · ${monster.attack} ⚔${monster.souls ? ` · ☠ ${monster.souls}` : ''}${monster.treasures ? ` · ◈ ${monster.treasures}` : ''}</div>${cardView(monster, canAttack && !game.deckAttacks && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'attack' : '', canAttack && !game.deckAttacks && (!game.forcedMonster || game.forcedMonster===monster.id) && monster.attackable ? 'атаковать' : '')}</div>`; }).join('') || '<div class="card-empty">Монстры ждут</div>'}<div class="slot"><div class="slot-label">из колоды</div><div class="card-empty"><span style="font-size:28px">?</span><button class="btn btn-ghost js-action" data-action="attackDeck" ${!game.forcedMonster && (canAttack || canAct && game.goldKey) ? '' : 'disabled'}>Атаковать</button></div></div></div></section>${bonusView(game.bonusSouls)}${itemRoomsView(game)}${game.activeRoom ? `<section class="panel table-section room-section"><h2>Комната</h2><div class="room-card-on-table">${cardView(game.activeRoom)}<div><h3>${escapeHtml(game.activeRoom.name)}</h3><p>Нажмите на карту для просмотра. После победы над монстром можно сменить комнату.</p></div></div></section>` : ''}`;
 }
 
 function targetChips(targets,firstId) {
@@ -456,9 +457,11 @@ document.addEventListener('input',event=>{
 function choicePanel(choice) {
   const who = room.players.find(p=>p.id===choice.playerId);
   if (!isMe(who)) return `<div class="controls">Выбор делает ${escapeHtml(who.name)}…</div>`;
-  if(choice.kind==='lostCoin'||choice.kind==='cheese') {
-    const coin=choice.kind==='lostCoin';
-    return `<section class="panel choose"><div class="panel-label">${coin?'Папина потерянная монета · выпала 1':'Тёрка · верхняя карта добычи'}</div>
+  if(choice.kind==='menu') return `<section class="panel choose"><div class="panel-label">${escapeHtml(choice.menu.title)}</div><div class="seat-tools" style="flex-wrap:wrap;max-height:42vh;overflow:auto">
+    ${choice.menu.labels.map((label,i)=>`<button class="btn js-action" data-action="choose" data-index="${i}">${escapeHtml(label)}</button>`).join('')}</div></section>`;
+  if(['missingPage','lostCoin','cheese'].includes(choice.kind)) {
+    const coin=choice.kind!=='cheese';
+    return `<section class="panel choose"><div class="panel-label">${choice.kind==='missingPage'?'Недостающая страница · выпало 5':coin?'Папина потерянная монета · выпала 1':'Тёрка · верхняя карта добычи'}</div>
       ${coin?'':`<div class="hand">${cardView(choice.cards[0])}</div>`}
       <div class="seat-tools"><button class="btn js-action" data-action="choose" data-index="0">Оставить</button>
       <button class="btn btn-primary js-action" data-action="choose" data-index="1">${coin?'Перебросить':'Сбросить'}</button></div></section>`;
@@ -466,6 +469,8 @@ function choicePanel(choice) {
   if(choice.kind==='heart') return `<section class="panel choose"><div class="panel-label">Святое сердце · выпала единица</div>
     <div class="seat-tools"><button class="btn js-action" data-action="choose" data-index="0">Оставить 1</button>
     <button class="btn btn-primary js-action" data-action="choose" data-index="1">Изменить на 6</button></div></section>`;
+  if(choice.kind==='fruit') return `<section class="panel choose"><div class="panel-label">Фруктовый пирог · какую колоду посмотреть?</div><div class="seat-tools">
+    ${choice.cards.map((c,i)=>`<button class="btn js-action" data-action="choose" data-index="${i}">${escapeHtml(c.name)}</button>`).join('')}</div></section>`;
   if(choice.kind==='classic' || choice.kind==='bargain') {
     const dice=choice.kind==='classic';
     const options=dice ? choice.rolls.map(n=>'⚄ Выбрать '+n) : ['Получить 1¢','Отказаться'];
@@ -502,6 +507,9 @@ function choicePanel(choice) {
   const selected=choice.selected || [];
   const deckName={monsterDeck:'Монстры',lootDeck:'Добыча',treasureDeck:'Сокровища'}[choice.deck] || 'Колода';
   const prompts = {
+    volt:'9 вольт · перезарядите до двух своих предметов',
+    options:'Больше вариантов · две верхние карты сокровищ',
+    ouija:'Спиритическая доска · выберите событие или отправьте остаток под колоду',
     clearShop:'Непостоянный · выберите товар для сброса',
     glitch:'Глюк · выберите предмет магазина для копирования способностей',
     borrow:'Лемегетон · выберите невечный предмет для уничтожения',
@@ -544,15 +552,15 @@ function choicePanel(choice) {
     ${choice.kind==='order' || exchanging ? `<div class="pick-summary">
       <small>${exchanging?'Сбросьте любое число карт и возьмите столько же. Выбор последней карты завершит обмен.':'Только для вас · последняя карта займёт оставшееся место.'}</small>
       ${selected.length ? `<ol>${selected.map(card=>`<li>${escapeHtml(card.name)}</li>`).join('')}</ol>`:''}</div>`:''}
-    ${['stealPrize','deadBird','razor','momsBox','swapMine','spider','coverSlot','restock'].includes(choice.kind)?'<button class="btn js-action" data-action="choose" data-index="-1">'+(choice.kind==='restock'?'Завершить выбор':'Пропустить')+'</button>':''}
+    ${['volt','ouija','joker','stealPrize','deadBird','razor','momsBox','swapMine','spider','coverSlot','restock'].includes(choice.kind)?'<button class="btn js-action" data-action="choose" data-index="-1">'+(choice.kind==='restock'?'Завершить выбор':'Пропустить')+'</button>':''}
     ${['dress','deeper'].includes(choice.kind)?'<button class="btn js-action" data-action="choose" data-index="-1">Готово · выбрано '+selected.length+'</button>':''}
     ${choice.kind==='recharge'?'<button class="btn js-action" data-action="choose" data-index="-1">Не перезаряжать</button>':''}
     ${choice.kind==='shopGift'?'<button class="btn js-action" data-action="choose" data-index="-1">Отказаться</button>':''}
     ${choice.kind==='swapFrom'?'<button class="btn js-action" data-action="choose" data-index="-1">Не обмениваться</button>':''}
     ${exchanging?`<button class="btn btn-primary js-action" data-action="choose" data-index="-1">${selected.length?'Обменять · '+selected.length:'Пропустить'}</button>`:''}
     ${searchable?`<div class="choice-search"><input type="search" autocomplete="off" id="choice-search" placeholder="Поиск по названию" aria-label="Поиск по названию"><output aria-live="polite">Карт · ${choice.cards.length}</output></div>`:''}
-    <div class="hand ${searchable?'choice-grid':''}">${choice.cards.map((card,index)=>cardView({...card,__index:index},choice.kind==='peek'?'':'choose',exchanging?'В обмен':'Выбрать')).join('')}</div>
-    ${choice.kind==='peek'?'<button class="btn-primary js-action" data-action="choose" data-index="0">Продолжить</button>':''}</section>`;
+    <div class="hand ${searchable?'choice-grid':''}">${choice.cards.map((card,index)=>cardView({...card,__index:index},['options','peek'].includes(choice.kind)?'':'choose',exchanging?'В обмен':'Выбрать')).join('')}</div>
+    ${['options','peek'].includes(choice.kind)?'<button class="btn-primary js-action" data-action="choose" data-index="0">Продолжить</button>':''}</section>`;
 }
 
 function abilityDialog(card,moves) {
@@ -617,6 +625,7 @@ function cardAction(button) {
   const index=Number(button.dataset.index);
   if(type==='activateCharacter' && button.dataset.mode) return performAction(type,{mode:button.dataset.mode});
   if (['buy','choose'].includes(type)) return performAction(type,{index});
+  if(type==='duel') return performAction('attack',{duel:button.dataset.id});
   if (['attack','attackDeck'].includes(type)) return performAction('attack',{target:type==='attackDeck'?'deck':index});
   if (!['playLoot','activateItem'].includes(type)) return performAction(type);
   const selected=document.querySelector('#target-monster')?.value;
