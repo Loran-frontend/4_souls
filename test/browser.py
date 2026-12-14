@@ -98,6 +98,14 @@ with sync_playwright() as pw:
     solo.wait_for_selector('.monster-section .aimed',state='detached')
     solo.locator('[data-action=attack]:enabled').first.click()
     solo.click('[data-action=passPriority]:enabled')
+    # Pride chooses a player, then that player selects two cards to discard.
+    for _ in range(4):
+        solo.wait_for_selector('.choose, .pending')
+        if not solo.locator('.choose').count():
+            break
+        panel=solo.locator('.choose').element_handle()
+        solo.locator('.choose [data-action=choose]:enabled').first.click()
+        panel.wait_for_element_state('hidden')
     solo.wait_for_selector('.pending',state='visible')
     solo.wait_for_function("document.querySelector('.pending')?.textContent.includes('Бросок атаки')")
     solo.wait_for_selector('.in-combat')

@@ -17,6 +17,7 @@ function setup(key) {
   const item={...get(key),charged:true,itemKind:'active'};
   assert.ok(item.id,key);
   a.treasures=[item];
+  g.activeMonsters=[{...get('b2-fly'),hp:1,maxHp:1,evasion:2,attack:1,souls:0,reward:1}];g.monsterSlots=1;
   b.treasures=[];
   a.startingItem=b.startingItem=null;
   const view=(p=a)=>serializeRoom(room,p.id).game;
@@ -292,3 +293,70 @@ function reveal(key) {
   assert.equal(b.coins,cash+1);
 }
 console.log('Ability costs, private choices, reactions and counters passed');
+
+function battle(key, hp=3) {
+  const ctx=setup('b2-mr_boom');
+  const {a,g,act,resolve}=ctx;
+  const monster={...get('b2-'+key),hp,maxHp:hp,evasion:4,attack:1,souls:0,reward:0};
+  assert.ok(monster.id,key);
+  g.activeMonsters=[monster];
+  g.monsterDeck=[get('b2-fly')];
+  a.hp=a.maxHp=2;
+  act('attack',{target:0});
+  resolve();
+  const roll=n=>{
+    assert.equal(g.stack.at(-1).kind,'attackRoll');
+    g.stack.at(-1).roll=n;
+    resolve();
+  };
+  return {...ctx,roll,monster};
+}
+{
+  const {a,roll,resolve}=battle('keeper_head');
+  a.damageProtection=1;
+  roll(1);resolve();resolve();
+  assert.equal(a.hp,2);
+  assert.equal(a.coins,3);
+  roll(1);resolve();resolve();
+  assert.equal(a.hp,1);
+  assert.equal(a.coins,1);
+}
+{
+  const {monster,roll,resolve}=battle('war');
+  monster.damageProtection=1;
+  roll(6);resolve();
+  assert.equal(monster.attack,1);
+  assert.equal(monster.hp,3);
+  roll(6);resolve();
+  assert.equal(monster.attack,2);
+  assert.equal(monster.hp,2);
+}
+{
+  const {monster,roll,resolve}=battle('gemini',2);
+  roll(6);resolve();
+  assert.equal(monster.hp,1);
+  assert.equal(monster.attack,2);
+}
+{
+  const {a,b,roll,resolve}=battle('the_bloat');
+  b.hp=b.maxHp=2;
+  roll(1);resolve();resolve();
+  assert.equal(a.hp,1);
+  assert.equal(b.hp,1);
+}
+{
+  const {g,roll,resolve,act}=battle('conquest',1);
+  roll(6);resolve();
+  assert.equal(g.combat,null);
+  assert.throws(()=>act('endTurn'),/обязательную/);
+  act('attack',{target:0});
+  assert.equal(g.requiredCount,0);
+}
+{
+  const {g,roll,resolve,monster}=battle('delirium',1);
+  const below=['dip','fatty','pooter','spider','trite','monstro','leech'].map(k=>get('b2-'+k));
+  g.monsterDeck=[get('b2-fly'),...below];
+  roll(6);resolve();
+  assert.equal(g.monsterDeck[5].id,monster.id);
+  assert.ok(!g.monsterDiscard.some(t=>t.id===monster.id));
+}

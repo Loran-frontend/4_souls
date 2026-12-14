@@ -458,12 +458,15 @@ function choicePanel(choice) {
     <div class="seat-tools"><button class="btn js-action" data-action="choose" data-index="0">Оставить 1</button>
     <button class="btn btn-primary js-action" data-action="choose" data-index="1">Изменить на 6</button></div></section>`;
   if(choice.kind==='eventTarget') {
-    const title={lust_for_blood:'Жажда крови · выберите соперника для поединка',greed_event:'Алчность · кто потеряет монеты?',soulRecipient:'Кому передать душу?',
+    const title={pride:'Гордыня · кто сбросит две карты?',greedling:'Кто потеряет 7¢?',dank_globin:'Кто сбросит две карты?',
+      moms_eye:'Чью руку посмотреть?',wizoob:'Кто потеряет душу?',the_lamb:'У кого забрать душу?',
+      satan:'Сатана · выберите игрока, который погибнет',ring_of_flies:'У кого взять случайную карту?',lust_for_blood:'Жажда крови · выберите соперника для поединка',greed_event:'Алчность · кто потеряет монеты?',soulRecipient:'Кому передать душу?',
       wrathVote:'Гнев · проголосуйте за другого игрока',wrathWinner:'Кто получит право украсть душу?',wrathTake:'У кого забрать душу?',
       policePick:'Выберите вора по договорённости с другими соперниками',policeGuess:'Кто из игроков вор?',
       towerMonster:'Проклятие башни · нанесите 1 урон монстру',brainMonster:'Мозг Боба · 1 урон монстру',brainPlayer:'Мозг Боба · 1 урон игроку',
       tnt_barrel:'Бочка · выберите игрока или монстра',double_treasure:'С кем поделиться сокровищем?',betrayal:'Предательство · выберите соперника',golden_troll_bomb:'Кто получит 2 урона?'};
     return `<section class="panel choose"><div class="panel-label">${title[choice.event]}</div>
+      ${['moms_eye','the_lamb'].includes(choice.event)?'<button class="btn js-action" data-action="choose" data-index="-1">Пропустить</button>':''}
       ${targetChips(choice.targets.map(t=>room.players.find(p=>p.id===t)||room.game.activeMonsters.find(m=>m.id===t)))}</section>`;
   }
   if(choice.kind==='curse') return `<section class="panel choose"><div class="panel-label">Кому передать проклятие?</div>
@@ -484,6 +487,7 @@ function choicePanel(choice) {
   const selected=choice.selected || [];
   const deckName={monsterDeck:'Монстры',lootDeck:'Добыча',treasureDeck:'Сокровища'}[choice.deck] || 'Колода';
   const prompts = {
+    stealPrize:'Мёртвая рука мамы · заберите предмет',
     shadow:'Тень · какой предмет потеряет погибший игрок?',
     restock:'Пополнение · выберите товары для замены',
     momsBox:'Мамина шкатулка · взять карту и сбросить одну?',
@@ -522,7 +526,7 @@ function choicePanel(choice) {
     ${choice.kind==='order' || exchanging ? `<div class="pick-summary">
       <small>${exchanging?'Сбросьте любое число карт и возьмите столько же. Выбор последней карты завершит обмен.':'Только для вас · последняя карта займёт оставшееся место.'}</small>
       ${selected.length ? `<ol>${selected.map(card=>`<li>${escapeHtml(card.name)}</li>`).join('')}</ol>`:''}</div>`:''}
-    ${['deadBird','razor','momsBox','swapMine','spider','coverSlot','restock'].includes(choice.kind)?'<button class="btn js-action" data-action="choose" data-index="-1">'+(choice.kind==='restock'?'Завершить выбор':'Пропустить')+'</button>':''}
+    ${['stealPrize','deadBird','razor','momsBox','swapMine','spider','coverSlot','restock'].includes(choice.kind)?'<button class="btn js-action" data-action="choose" data-index="-1">'+(choice.kind==='restock'?'Завершить выбор':'Пропустить')+'</button>':''}
     ${['dress','deeper'].includes(choice.kind)?'<button class="btn js-action" data-action="choose" data-index="-1">Готово · выбрано '+selected.length+'</button>':''}
     ${choice.kind==='recharge'?'<button class="btn js-action" data-action="choose" data-index="-1">Не перезаряжать</button>':''}
     ${choice.kind==='shopGift'?'<button class="btn js-action" data-action="choose" data-index="-1">Отказаться</button>':''}
@@ -631,7 +635,7 @@ function actionBar(canAct, stackEmpty, hasPriority) {
     <button class="btn btn-primary js-action" data-action="passPriority" ${hasPriority ? '' : 'disabled'}>Передать приоритет →</button>
     <label title="Остановится, когда стек опустеет"><input type="checkbox" id="auto-pass" ${autoPass ? 'checked' : ''}> Пропустить до конца стека</label></div>` : '';
   const required=room.game.activeMonsters.find(m=>m.id===room.game.forcedMonster);
-  return `<div class="controls">${room.game.mustAttack && !room.game.deckAttacks?'<div class="phase">Жажда крови · совершите атаку</div>':''}${room.game.deckAttacks?`<div class="phase">Засада · атакуйте колоду монстров ещё ${room.game.deckAttacks} раз</div>`:''}${required?`<div class="phase">Обязательная атака · ${escapeHtml(required.name)}</div>`:''}${notice}<div class="action-bar">
+  return `<div class="controls">${room.game.mustAttack && !room.game.deckAttacks?'<div class="phase">Совершите обязательную атаку</div>':''}${room.game.deckAttacks?`<div class="phase">Засада · атакуйте колоду монстров ещё ${room.game.deckAttacks} раз</div>`:''}${required?`<div class="phase">Обязательная атака · ${escapeHtml(required.name)}</div>`:''}${notice}<div class="action-bar">
     <label class="target-picker">Цель <select id="target-monster">
       <option value="">Выбрать позже</option><optgroup label="Монстры">${targets}</optgroup>
       <optgroup label="Игроки">${room.players.filter(p=>!p.dead).map(p=>`<option value="player:${p.id}">${escapeHtml(p.name)}</option>`).join('')}</optgroup></select></label>

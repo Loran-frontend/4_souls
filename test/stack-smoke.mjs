@@ -43,12 +43,13 @@ const target = state.game.activeMonsters.findIndex(m=>m.attackable);
 state = (await action(roomId, created.playerId, 'attack', { target })).room;
 if (state.game.stack.length !== 1 || state.game.priorityPlayerId !== created.playerId) throw new Error('attack declaration was not placed on the stack');
 let passes = 0;
+let sawRoll=false, sawCombat=false;
 while (state.game.stack.length || state.game.choice) {
-  if (++passes > 100) throw new Error('stack did not resolve');
+  sawRoll ||= state.game.stack.some(e=>e.kind==='attackRoll');
+  sawCombat ||= !!state.game.combat;
+  if (++passes > 250) throw new Error('stack did not resolve');
   state = (await action(roomId, state.game.priorityPlayerId, state.game.choice?'choose':'passPriority',{index:0})).room;
 }
-const log = state.game.log.map((entry) => entry.text).join(' | ');
-if (!/начинает бой/.test(log)) throw new Error('combat did not start');
-if (!/выбрасывает/.test(log)) throw new Error('combat roll did not resolve');
+if(!sawCombat || !sawRoll || state.game.combat) throw new Error('Combat did not start, roll and finish');
 console.log(JSON.stringify({ passed: true, passes, log: state.game.log.slice(0, 8).map((entry) => entry.text) }, null, 2));
 });

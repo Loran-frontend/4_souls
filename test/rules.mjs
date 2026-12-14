@@ -318,6 +318,8 @@ for(const card of allCards.filter(c=>c.category==='loot')) assert.notEqual(lootR
   const {act,players,g,resolve}=table();
   const [a,b]=players;
   const item={...find('sack_of_pennies'),itemKind:'active',charged:true};
+  g.shop=g.shop.filter(t=>t.id!==item.id);
+  g.treasureDeck=g.treasureDeck.filter(t=>t.id!==item.id);
   a.treasures=[];
   b.treasures=[item,{...find('the_d6'),eternal:true}];
   a.hand=[wildcard('cracked_key'),wildcard('magic_marker')];
@@ -361,6 +363,7 @@ for(const card of allCards.filter(c=>c.category==='loot')) assert.notEqual(lootR
   const monsterCard=wildcard('monster_card');
   a.hand=[monsterCard];
   g.monsterDeck=[find('fly')];
+  g.activeMonsters.length=g.monsterSlots=1;
   const covered=g.activeMonsters[0];
   act('playLoot',{index:0,target:{monsterId:covered.id}});
   resolve();
